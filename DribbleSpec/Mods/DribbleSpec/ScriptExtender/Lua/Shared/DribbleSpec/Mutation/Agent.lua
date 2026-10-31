@@ -1,6 +1,6 @@
 -- Mutation agent (`Mods.Dribbles.Mutation`): installs host patch chunks and runs tests per mutant.
--- Each call returns "ok" or "error: <message>"; it reads the plan and patches from `DribbleSpecMutation/<runId>/`
--- and writes its data under `DribbleSpecMutation/<runId>/<context>/`, so the server and client agents never share a file.
+-- Each call returns "ok" or "error: <message>".
+-- It reads the plan and patches from `DribbleSpecMutation/<runId>/` and writes its data under `DribbleSpecMutation/<runId>/<context>/`, so the server and client agents never share a file.
 local Runtime = Ext.Require("Shared/DribbleSpec/Mutation/Runtime.lua")
 local Filter = Ext.Require("Shared/DribbleSpec/Runner/Filter.lua")
 
