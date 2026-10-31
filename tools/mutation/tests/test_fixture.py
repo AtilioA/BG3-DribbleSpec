@@ -23,3 +23,9 @@ def test_committed_fixture_chunk_and_pinned_hash_match_fixture_source(name, hash
 
     assert instrument(source, first_id=first_id).chunk == (FIXTURE_DIR / f"{name}.patch.txt").read_bytes().decode("utf-8")
     assert fnv1a32(source) == pinned.group(1)
+
+
+def test_committed_coverage_chunk_matches_fixture_source():
+    source = (FIXTURE_DIR / "Fixture.lua").read_bytes()
+    expected = (FIXTURE_DIR / "Fixture.coverage.patch.txt").read_bytes().decode("utf-8")
+    assert instrument(source, first_probe=1).chunk == expected

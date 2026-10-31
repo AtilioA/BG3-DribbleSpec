@@ -162,6 +162,18 @@ DribbleSpec.describe("DribbleSpec Mutation agent", { tags = { "mutation" } }, fu
         Assertions.Equals(#lines[2].hits, 0, "hits of " .. OTHER)
     end)
 
+    DribbleSpec.test("DryRun records line probes only for the test that runs the statement", function()
+        writePlan(FIXTURE_HASH)
+        -- Fixture.coverage.patch.txt is Fixture.lua with one line probe; tools/mutation/tests/test_fixture.py checks it.
+        Ext.IO.SaveFile(PATCH, Ext.IO.LoadFile(FIXTURE_DIR .. "Fixture.coverage.patch.txt", "data"))
+        agent.Prepare(RUN_ID)
+        Assertions.Equals(agent.DryRun(RUN_ID, { ABOVE, OTHER }), "ok", "DryRun")
+        local lines = readLines("coverage.jsonl")
+        Assertions.Equals(table.concat(lines[1].lines, ","), "1", "lines of " .. ABOVE)
+        Assertions.Equals(#lines[2].lines, 0, "lines of " .. OTHER)
+        Assertions.Equals(agent.Runtime.lines, nil, "line recording off after DryRun")
+    end)
+
     DribbleSpec.test("DryRun writes a coverage line with no hits for a skipped test", function()
         writePlan(FIXTURE_HASH)
         agent.Prepare(RUN_ID)

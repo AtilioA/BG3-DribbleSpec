@@ -4,12 +4,13 @@
 ---@class MutationRuntime
 ---@field a integer active mutant id, 0 = none
 ---@field hits table<integer, true>|nil nil = coverage off
+---@field lines table<integer, true>|nil statement probe ids hit; nil = line recording off
 ---@field steps integer
 ---@field stepLimit integer
 ---@field deadlineMs number|nil compared against clock()
 ---@field clock (fun(): number)|nil returns milliseconds
 ---@field limitHit "steps"|"time"|nil sticky until the agent clears it
-local R = { a = 0, hits = nil, steps = 0, stepLimit = math.maxinteger, deadlineMs = nil, clock = nil, limitHit = nil }
+local R = { a = 0, hits = nil, lines = nil, steps = 0, stepLimit = math.maxinteger, deadlineMs = nil, clock = nil, limitHit = nil }
 
 local DEADLINE_CHECK_INTERVAL = 1000
 
@@ -50,6 +51,15 @@ function R.Hit(id, count)
     if hits == nil then return end
     for i = id, id + count - 1 do
         hits[i] = true
+    end
+end
+
+--- Line probe of a coverage run: records statement probe `id` while line recording is on.
+---@param id integer
+function R.L(id)
+    local lines = R.lines
+    if lines ~= nil then
+        lines[id] = true
     end
 end
 
