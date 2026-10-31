@@ -244,13 +244,19 @@ def _wait_for_line(run: _Run, path: Path, offset: int, found: Callable[[dict], b
         time.sleep(LATE_LINE_POLL_S)
 
 
+def _append_lines(path: Path, lines: list[dict]) -> None:
+    # Drop a partial agent line so the host lines start on a line of their own.
+    path.touch()
+    with open(path, "r+b") as f:
+        data = f.read()
+        if not data.endswith(b"\n"):
+            f.seek(data.rfind(b"\n") + 1)
+            f.truncate()
+        f.write("".join(json.dumps(line) + "\n" for line in lines).encode("utf-8"))
+
+
 def _append_timeout(path: Path, mutant_id: int, attempt: int) -> None:
-    # Drop a partial agent line so the host line starts on a line of its own.
-    data = path.read_bytes() if path.exists() else b""
-    with open(path, "wb") as f:
-        f.write(data[:data.rfind(b"\n") + 1])
-        line = _host_result(mutant_id, "Timeout", "no result line after the eval deadline") | {"attempt": attempt}
-        f.write((json.dumps(line) + "\n").encode("utf-8"))
+    _append_lines(path, [_host_result(mutant_id, "Timeout", "no result line after the eval deadline") | {"attempt": attempt}])
 
 
 def _send_batched(run: _Run, name: str, items: list, item_text: Callable[[object], str],
@@ -347,6 +353,9 @@ def _run_mutant(run: _Run, mutant_id: int, tests: list[str], attempt: int) -> tu
     path = run.dir / "results.jsonl"
     while True:
         run.before_call()
+        current = run.dir / "current.json"
+        current.with_suffix(".tmp").write_text(json.dumps({"mutantId": mutant_id, "attempt": attempt}), encoding="utf-8")
+        os.replace(current.with_suffix(".tmp"), current)
         offset, sent = _size(path), time.monotonic()
         try:
             _check(f"RunMutant {mutant_id}", run.agent.run_mutant(run.id, mutant_id, tests, attempt))
@@ -369,17 +378,31 @@ def _run_mutant(run: _Run, mutant_id: int, tests: list[str], attempt: int) -> tu
         return lines[-1]["status"], attempt
 
 
-def _run_mutants(run: _Run, covering: dict[int, list[str]]) -> None:
-    """Run each covered mutant; after each file, checkpoint the sets used since the last pass and recover on failure."""
+def _run_mutants(run: _Run, covering: dict[int, list[str]], results: dict[int, dict], current: int | None) -> None:
+    """Run each covered mutant without a result; after each file, checkpoint its covering sets and recover on failure.
+
+    On resume, only the file of the `current` mutant can be unfinished; its recovery state is rebuilt from `results`.
+    """
     by_file: dict[int, list[int]] = {}
+    current_file = None
     for m in run.plan["mutants"]:
         if covering.get(m["id"]):
             by_file.setdefault(m["file"], []).append(m["id"])
-    for ids in by_file.values():
-        killed = []
+        if m["id"] == current:
+            current_file = m["file"]
+    for file, ids in by_file.items():
+        if file != current_file and all(i in results for i in ids):
+            continue
+        killed = [i for i in ids if i in results and (results[i]["status"], results[i]["attempt"]) == ("Killed", 1)]
         for mutant_id in ids:
             tests = covering[mutant_id]
-            status, attempt = _run_mutant(run, mutant_id, tests, 1)
+            done = results.get(mutant_id)
+            if done is None:
+                status, attempt = _run_mutant(run, mutant_id, tests, 1)
+            elif mutant_id == current and (done["status"], done["attempt"]) == ("RuntimeError", 1):
+                status, attempt = "RuntimeError", 1
+            else:
+                continue
             if status == "RuntimeError" and attempt == 1 and not _check_sets(run, [tuple(tests)])[tuple(tests)]:
                 run.recover()
                 _run_mutant(run, mutant_id, tests, 2)
@@ -395,25 +418,55 @@ def _run_mutants(run: _Run, covering: dict[int, list[str]]) -> None:
                 _run_mutant(run, mutant_id, covering[mutant_id], 2)
 
 
+def _covering(plan: dict, coverage: list[dict]) -> dict[int, list[str]]:
+    return {m["id"]: [c["test"] for c in coverage if m["id"] in (c["hits"] or [])] for m in plan["mutants"]
+            if "ignoredReason" not in m}
+
+
+def _baseline(run: _Run, test_ids: list[str]) -> tuple[list[dict], set[str]]:
+    """Dry run and checkpoint, or read both from a stopped run that finished them; return passed coverage and excluded tests."""
+    excluded_path = run.dir / "excluded.json"
+    if excluded_path.exists():
+        coverage = {c["test"]: c for c in read_jsonl(run.dir / "coverage.jsonl")}.values()
+        return [c for c in coverage if c["status"] == "passed"], set(json.loads(excluded_path.read_text(encoding="utf-8")))
+    # A stop inside the baseline changed no mutant result, so the baseline runs again from the start.
+    for name in ("coverage.jsonl", "checkpoint.jsonl"):
+        (run.dir / name).unlink(missing_ok=True)
+    coverage = _dry_run(run, test_ids)
+    return coverage, _checkpoint(run, {i: t for i, t in _covering(run.plan, coverage).items() if t})
+
+
 def _run_agent(run: _Run) -> None:
-    """Dry run, append the host-classified results, then run each covered mutant."""
+    """Run the baseline, append the host-classified results, then run each covered mutant without a result."""
     plan = run.plan
     test_ids = json.loads((run.dir / "tests.json").read_text(encoding="utf-8"))
     if not test_ids:
         raise AgentError(f"no tests match the test filter {json.dumps(plan['testFilter'])}")
-    coverage = _dry_run(run, test_ids)
-    covering = {m["id"]: [c["test"] for c in coverage if m["id"] in (c["hits"] or [])] for m in plan["mutants"]
-                if "ignoredReason" not in m}
-    excluded = _checkpoint(run, {i: t for i, t in covering.items() if t})
-    with open(run.dir / "results.jsonl", "a", encoding="utf-8") as f:
-        for m in plan["mutants"]:
-            if "ignoredReason" in m:
-                f.write(json.dumps(_host_result(m["id"], "Ignored", m["ignoredReason"])) + "\n")
-            elif not covering[m["id"]]:
-                f.write(json.dumps(_host_result(m["id"], "NoCoverage")) + "\n")
-            elif all(t in excluded for t in covering[m["id"]]):
-                f.write(json.dumps(_host_result(m["id"], "Ignored", "order-dependent tests")) + "\n")
-    _run_mutants(run, {i: [t for t in tests if t not in excluded] for i, tests in covering.items()})
+    coverage, excluded = _baseline(run, test_ids)
+    covering = _covering(plan, coverage)
+    results_path = run.dir / "results.jsonl"
+    lines = read_jsonl(results_path)
+    host = []
+    current_path = run.dir / "current.json"
+    current = None
+    if current_path.exists():
+        current = json.loads(current_path.read_text(encoding="utf-8"))
+        if not any(r["mutantId"] == current["mutantId"] and r["attempt"] >= current["attempt"] for r in lines):
+            host.append(_host_result(current["mutantId"], "Timeout", "running when the run stopped")
+                        | {"attempt": current["attempt"], "resume": True})
+    done = {r["mutantId"] for r in lines + host}
+    for m in plan["mutants"]:
+        if m["id"] in done:
+            continue
+        if "ignoredReason" in m:
+            host.append(_host_result(m["id"], "Ignored", m["ignoredReason"]))
+        elif not covering[m["id"]]:
+            host.append(_host_result(m["id"], "NoCoverage"))
+        elif all(t in excluded for t in covering[m["id"]]):
+            host.append(_host_result(m["id"], "Ignored", "order-dependent tests"))
+    _append_lines(results_path, host)
+    _run_mutants(run, {i: [t for t in tests if t not in excluded] for i, tests in covering.items()},
+                 {r["mutantId"]: r for r in lines + host}, current and current["mutantId"])
 
 
 def run_plan(plan: dict, chunks: dict[str, str], root: Path, agent: Agent) -> dict[int, dict]:
@@ -426,8 +479,32 @@ def run_plan(plan: dict, chunks: dict[str, str], root: Path, agent: Agent) -> di
     (run_dir / "plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
 
     _check("Prepare", agent.prepare(run_id))
+    return _drive(_Run(plan, run_dir, agent, agent.generation()))
+
+
+def resume_run(run_dir: Path, agent: Agent) -> dict[int, dict]:
+    """Continue the stopped run in `run_dir`: Restore, Prepare, then run the mutants without a result."""
+    plan = json.loads((run_dir / "plan.json").read_text(encoding="utf-8"))
+    tests = json.loads((run_dir / "tests.json").read_text(encoding="utf-8"))
+    run = _Run(plan, run_dir, agent)
     try:
-        _run_agent(_Run(plan, run_dir, agent, agent.generation()))
+        run.arm()
+    except AgentError as e:
+        if "deployed source differs from repo" in str(e):
+            raise AgentError(f"{e}; start a new run") from e
+        raise
+    return _drive(run, tests)
+
+
+def _drive(run: _Run, tests: list[str] | None = None) -> dict[int, dict]:
+    """Run a prepared run; Restore after it, or after an error unless the game may be hung."""
+    agent, run_id, run_dir = run.agent, run.id, run.dir
+    try:
+        # Resume only: Prepare rewrote tests.json, so restore the saved list for the next resume before refusing.
+        if tests is not None and json.loads((run_dir / "tests.json").read_text(encoding="utf-8")) != tests:
+            (run_dir / "tests.json").write_text(json.dumps(tests), encoding="utf-8")
+            raise AgentError("tests changed since the run started; start a new run")
+        _run_agent(run)
     except GameUnresponsive:
         raise  # the game may be hung; resume calls Restore, then Prepare
     except AgentError as e:
@@ -455,6 +532,10 @@ def summarize(plan: dict, results: dict[int, dict]) -> str:
     if survivors:
         lines.append("Survivors (survived the selected tests):")
         lines += [f"  {format_mutant(plan, m)}" for m in survivors]
+    stopped = [m for m in plan["mutants"] if results[m["id"]].get("resume")]
+    if stopped:
+        lines.append("Timeout at resume (running when the run stopped):")
+        lines += [f"  {format_mutant(plan, m)}" for m in stopped]
     return "\n".join(lines)
 
 
@@ -473,4 +554,23 @@ def cmd_run(args) -> int:
         return 1
     print(summarize(plan, results))
     print(f"results: {root / 'DribbleSpecMutation' / plan['runId'] / 'results.jsonl'}")
+    return 0
+
+
+def cmd_resume(args) -> int:
+    run_dir = se_user_root() / "DribbleSpecMutation" / args.run_id
+    if not (run_dir / "plan.json").exists():
+        print(f"error: no run {args.run_id} in {run_dir.parent}")
+        return 1
+    try:
+        agent = ConsoleAgent()
+        try:
+            results = resume_run(run_dir, agent)
+        finally:
+            agent.close()
+    except AgentError as e:
+        print(f"error: {e}")
+        return 1
+    print(summarize(json.loads((run_dir / "plan.json").read_text(encoding="utf-8")), results))
+    print(f"results: {run_dir / 'results.jsonl'}")
     return 0

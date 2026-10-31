@@ -145,11 +145,14 @@ def main(argv: list[str] | None = None) -> int:
     p_list.add_argument("--config", required=True, help="path to the mutation config JSON")
     p_list.add_argument("--out", help="work directory (default: .dribblespec-mutation/ next to the config)")
     p_list.set_defaults(func=cmd_list)
-    from .run import cmd_run
+    from .run import cmd_resume, cmd_run
 
     p_run = sub.add_parser("run", help="run the mutants in the game and print the summary")
     p_run.add_argument("--config", required=True, help="path to the mutation config JSON")
     p_run.set_defaults(func=cmd_run)
+    p_resume = sub.add_parser("resume", help="continue a stopped run and print the summary")
+    p_resume.add_argument("run_id", help="the run id that the stopped run printed")
+    p_resume.set_defaults(func=cmd_resume)
     args = parser.parse_args(argv)
     try:
         return args.func(args)

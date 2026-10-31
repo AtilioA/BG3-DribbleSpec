@@ -300,14 +300,13 @@ def test_a_generation_change_before_a_call_rearms_first(tmp_path):
 
 
 def test_a_line_written_before_the_send_does_not_end_the_wait(tmp_path, no_sleep, monkeypatch):
-    class Stale(LateLine):
-        def dry_run(self, run_id, test_ids):
-            self._append("results.jsonl", {"mutantId": 1, "status": "Killed", "attempt": 1})
-            return super().dry_run(run_id, test_ids)
-
+    # A stale mutant 1 line lands after the host lines, so the run does not count mutant 1 as done.
+    append = run._append_lines
+    monkeypatch.setattr(run, "_append_lines", lambda path, lines: append(
+        path, lines + [{"mutantId": 1, "status": "Killed", "attempt": 1}]))
     monkeypatch.setattr(run, "LATE_LINE_WAIT_S", 0)
     with pytest.raises(run.GameUnresponsive):
-        run_plan(PLAN, {}, tmp_path, Stale(tmp_path, line_at=None))
+        run_plan(PLAN, {}, tmp_path, LateLine(tmp_path, line_at=None))
 
 
 TWO_FILES = {**PLAN, "files": PLAN["files"] + [{"index": 2, "path": "G.lua"}],
@@ -591,3 +590,180 @@ def test_an_eval_over_the_input_limit_fails_before_sending():
     agent = ConsoleAgent.__new__(ConsoleAgent)
     with pytest.raises(AgentError, match="DryRun call is .* characters; the console limit is 32768"):
         agent.dry_run("r1", ["t" * MAX_EXPRESSION])
+
+
+class Crash(FakeAgent):
+    """The host process stops in RunMutant `at`, before (or after, with `after`) the agent writes its line."""
+
+    def __init__(self, root, at, after=False, partial=False):
+        super().__init__(root)
+        self.at, self.after, self.partial = at, after, partial
+
+    def run_mutant(self, run_id, mutant_id, test_ids, attempt):
+        if mutant_id == self.at:
+            if self.after:
+                super().run_mutant(run_id, mutant_id, test_ids, attempt)
+            if self.partial:
+                with open(self.dir / "results.jsonl", "a") as f:
+                    f.write('{"mutantId": 2, "sta')
+            raise KeyboardInterrupt
+        return super().run_mutant(run_id, mutant_id, test_ids, attempt)
+
+
+def crash_then_resume(tmp_path, plan=PLAN, **crash):
+    with pytest.raises(KeyboardInterrupt):
+        run_plan(plan, {}, tmp_path, Crash(tmp_path, **crash))
+    agent = FakeAgent(tmp_path)
+    return agent, run.resume_run(tmp_path / "DribbleSpecMutation" / "r1", agent)
+
+
+def test_resume_records_the_in_flight_mutant_as_a_resume_timeout_and_keeps_earlier_results(tmp_path):
+    agent, results = crash_then_resume(tmp_path, at=2)
+    assert agent.calls == ["Restore", "Prepare", "Checkpoint [(2, ('t',))]", "Restore"]
+    assert results[1]["status"] == "Survived"
+    assert (results[2]["status"], results[2]["resume"]) == ("Timeout", True)
+    assert {i: r["status"] for i, r in results.items() if i > 2} == {3: "NoCoverage", 4: "Ignored"}
+
+
+def test_resume_keeps_the_result_of_an_in_flight_mutant_that_has_one(tmp_path):
+    _, results = crash_then_resume(tmp_path, at=2, after=True)
+    assert results[2]["status"] == "Killed" and "resume" not in results[2]
+
+
+def test_resume_runs_the_mutants_without_a_result_and_skips_the_baseline(tmp_path):
+    agent = two_file_agent(tmp_path)
+    with pytest.raises(KeyboardInterrupt):
+        crash = Crash(tmp_path, at=2)
+        crash.coverage, crash.killed = agent.coverage, agent.killed
+        run_plan(TWO_FILES, {}, tmp_path, crash)
+    results = run.resume_run(tmp_path / "DribbleSpecMutation" / "r1", agent)
+    assert agent.calls == ["Restore", "Prepare", "Checkpoint [(2, ('t',))]", "RunMutant 3 ['t']", "RunMutant 4 ['t']",
+                           "Checkpoint [(3, ('t',))]", "Restore"]
+    assert {i: r["status"] for i, r in results.items()} == {1: "Survived", 2: "Timeout", 3: "Survived", 4: "Killed"}
+
+
+def test_resume_drops_a_truncated_tail_before_it_appends(tmp_path):
+    _, results = crash_then_resume(tmp_path, at=2, partial=True)
+    assert results[2]["status"] == "Timeout"
+    text = (tmp_path / "DribbleSpecMutation/r1/results.jsonl").read_text()
+    assert '"sta{' not in text
+
+
+def test_the_in_flight_mutant_and_attempt_are_in_current_json(tmp_path):
+    with pytest.raises(KeyboardInterrupt):
+        run_plan(PLAN, {}, tmp_path, Crash(tmp_path, at=2))
+    assert json.loads((tmp_path / "DribbleSpecMutation/r1/current.json").read_text()) == {"mutantId": 2, "attempt": 1}
+
+
+def test_resume_after_a_stop_in_the_baseline_runs_the_baseline_again(tmp_path):
+    class StopInDryRun(FakeAgent):
+        def dry_run(self, run_id, test_ids):
+            super().dry_run(run_id, test_ids)
+            if test_ids == ["u"]:
+                raise KeyboardInterrupt
+            return "ok"
+
+    with pytest.raises(KeyboardInterrupt):
+        run_plan(PLAN, {}, tmp_path, StopInDryRun(tmp_path))
+    agent = FakeAgent(tmp_path)
+    results = run.resume_run(tmp_path / "DribbleSpecMutation" / "r1", agent)
+    assert agent.calls[:5] == ["Restore", "Prepare", "DryRun ['t']", "DryRun ['u']", "Checkpoint [(1, ('t',))]"]
+    assert {i: r["status"] for i, r in results.items()} == {1: "Survived", 2: "Killed", 3: "NoCoverage", 4: "Ignored"}
+
+
+def test_resume_stops_when_the_tests_changed(tmp_path):
+    with pytest.raises(KeyboardInterrupt):
+        run_plan(PLAN, {}, tmp_path, Crash(tmp_path, at=2))
+    agent = FakeAgent(tmp_path)
+    agent.tests = ["t", "v"]
+    with pytest.raises(AgentError, match="tests changed since the run started; start a new run"):
+        run.resume_run(tmp_path / "DribbleSpecMutation" / "r1", agent)
+    assert agent.calls[-1] == "Restore"
+
+
+def test_the_summary_lists_resume_timeouts_in_their_own_section(tmp_path):
+    _, results = crash_then_resume(tmp_path, at=2)
+    summary = summarize(PLAN, results).splitlines()
+    i = summary.index("Timeout at resume (running when the run stopped):")
+    assert summary[i + 1] == "  F.lua:3 RelationalBoundary < -> >="
+
+
+def test_resume_with_patches_still_active_restores_before_prepare(tmp_path):
+    class Patched(FakeAgent):
+        active = True  # the host stopped; the game kept the patches
+
+        def prepare(self, run_id):
+            if self.active:
+                return "error: patches are active; call Restore first"
+            self.active = True
+            return super().prepare(run_id)
+
+        def restore(self, run_id):
+            self.active = False
+            return super().restore(run_id)
+
+    with pytest.raises(KeyboardInterrupt):
+        run_plan(PLAN, {}, tmp_path, Crash(tmp_path, at=2))
+    results = run.resume_run(tmp_path / "DribbleSpecMutation" / "r1", Patched(tmp_path))
+    assert results[1]["status"] == "Survived"
+
+
+def test_two_resumes_in_a_row_both_refuse_changed_tests(tmp_path):
+    with pytest.raises(KeyboardInterrupt):
+        run_plan(PLAN, {}, tmp_path, Crash(tmp_path, at=2))
+    for _ in range(2):
+        agent = FakeAgent(tmp_path)
+        agent.tests = ["t", "v"]
+        with pytest.raises(AgentError, match="tests changed since the run started"):
+            run.resume_run(tmp_path / "DribbleSpecMutation" / "r1", agent)
+
+
+def test_resume_refuses_a_changed_source_with_a_new_run_hint(tmp_path):
+    with pytest.raises(KeyboardInterrupt):
+        run_plan(PLAN, {}, tmp_path, Crash(tmp_path, at=2))
+    agent = FakeAgent(tmp_path, prepare_status="error: deployed source differs from repo: F.lua")
+    with pytest.raises(AgentError, match="differs from repo: F.lua; start a new run"):
+        run.resume_run(tmp_path / "DribbleSpecMutation" / "r1", agent)
+
+
+def crash_two_files(tmp_path, at, after=False, status_of=None, killed=(2, 4)):
+    crash = Crash(tmp_path, at=at, after=after)
+    crash.coverage, crash.killed = {"t": [1, 2, 3, 4], "u": []}, set(killed)
+    if status_of:
+        crash.status_of = status_of
+    with pytest.raises(KeyboardInterrupt):
+        run_plan(TWO_FILES, {}, tmp_path, crash)
+    return two_file_agent(tmp_path)
+
+
+def test_resume_reruns_the_killed_mutants_of_the_unfinished_file_when_its_checkpoint_fails(tmp_path):
+    # Mutant 1 is Killed at attempt 1, then the host stops in mutant 2; the game state is dirty.
+    agent = crash_two_files(tmp_path, at=2, killed=(1, 2, 4))
+    agent.dirty = True
+    results = run.resume_run(tmp_path / "DribbleSpecMutation" / "r1", agent)
+    assert agent.calls[2:7] == ["Checkpoint [(2, ('t',))]", "Reset", "Restore", "Prepare", "RunMutant 1 ['t'] attempt 2"]
+    assert results[1]["attempt"] == 2
+
+
+def test_resume_runs_the_unfinished_file_checkpoint_even_with_no_mutant_left(tmp_path):
+    agent = crash_two_files(tmp_path, at=2, after=True)
+    run.resume_run(tmp_path / "DribbleSpecMutation" / "r1", agent)
+    assert agent.calls[2] == "Checkpoint [(2, ('t',))]"
+
+
+def test_resume_gives_an_in_flight_runtime_error_its_once_only_rerun(tmp_path):
+    def status_of(mutant_id, attempt):
+        return "RuntimeError" if mutant_id == 1 else ("Killed" if mutant_id in {2, 4} else "Survived")
+
+    agent = crash_two_files(tmp_path, at=1, after=True, status_of=status_of)
+    agent.dirty = True
+    results = run.resume_run(tmp_path / "DribbleSpecMutation" / "r1", agent)
+    assert agent.calls[2:7] == ["Checkpoint [(2, ('t',))]", "Reset", "Restore", "Prepare", "RunMutant 1 ['t'] attempt 2"]
+    assert (results[1]["status"], results[1]["attempt"]) == ("Survived", 2)
+
+
+def test_appending_after_a_partial_tail_keeps_the_complete_lines(tmp_path):
+    path = tmp_path / "r.jsonl"
+    path.write_bytes(b'{"a": 1}\n{"b": 2}\n{"mutantId": 2, "sta')
+    run._append_lines(path, [{"c": 3}])
+    assert path.read_bytes() == b'{"a": 1}\n{"b": 2}\n{"c": 3}\n'

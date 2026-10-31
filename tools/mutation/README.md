@@ -11,7 +11,10 @@ Setup (from `tools/mutation/`):
 
     uv run dribblespec-mutate list --config <mutation.config.json>   # plan and patch chunks, offline
     uv run dribblespec-mutate run --config <mutation.config.json>    # game running: statuses and summary
+    uv run dribblespec-mutate resume <runId>                         # continue a stopped run
     uv run pytest
+
+`resume` sends `Restore` then `Prepare`, keeps every mutant that has a result, and records the mutant that was running (`current.json`) as a Timeout with `"resume": true`, unless it has a result line for that attempt. A stop inside the baseline (no `excluded.json`) runs the baseline again. Resume stops if the tests changed since the run started.
 
 Config (paths relative to the config file):
 
