@@ -793,7 +793,7 @@ def test_each_context_prepares_and_dry_runs_and_runs_only_the_mutants_no_earlier
                                                              (4, "server,client")]
 
 
-def test_a_mutant_survives_only_when_no_covering_context_detects_it(tmp_path):
+def test_a_client_runtime_error_wins_over_a_server_survivor_and_no_coverage_needs_every_context(tmp_path):
     server, client = two_context_agents(tmp_path)
     client.status_of = lambda mutant_id, attempt: "RuntimeError" if mutant_id == 1 else "Survived"
     client.coverage = {"t": [1], "u": []}
@@ -824,6 +824,23 @@ def test_resume_in_the_client_keeps_the_finished_server_results(tmp_path):
         run_plan(TWO_CONTEXTS, {}, tmp_path, {"server": server, "client": crash})
     server, client = two_context_agents(tmp_path)
     results = run.resume_run(tmp_path / "DribbleSpecMutation" / "r1", {"server": server, "client": client})
-    assert not any(c.startswith(("RunMutant", "DryRun")) for c in server.calls)
+    assert server.calls == []
     assert (results[3]["status"], results[3]["context"]) == ("Timeout", "client")
     assert (results[2]["status"], results[2]["context"]) == ("Killed", "server")
+
+
+def test_server_ignored_and_client_survived_is_survived(tmp_path):
+    server, client = two_context_agents(tmp_path)
+    server.coverage, server.fails_together = {"t": [1, 2], "u": [3]}, {"u"}
+    results = run_plan(TWO_CONTEXTS, {}, tmp_path, {"server": server, "client": client})
+    assert (results[3]["status"], results[3]["context"]) == ("Survived", "client")
+
+
+@pytest.mark.parametrize("client_kills, expected", [(True, ("Killed", "client")), (False, ("Timeout", "server"))])
+def test_a_server_resume_timeout_then_the_client_result(tmp_path, client_kills, expected):
+    with pytest.raises(KeyboardInterrupt):
+        run_plan(TWO_CONTEXTS, {}, tmp_path, {"server": Crash(tmp_path, at=2), "client": FakeAgent(tmp_path, context="client")})
+    client = FakeAgent(tmp_path, context="client")
+    client.killed = {2} if client_kills else set()
+    results = run.resume_run(tmp_path / "DribbleSpecMutation" / "r1", {"server": FakeAgent(tmp_path), "client": client})
+    assert (results[2]["status"], results[2]["context"]) == expected

@@ -522,11 +522,17 @@ def _drive_contexts(plan: dict, run_dir: Path, agents: dict[str, Agent]) -> dict
 
 
 def _start_or_resume(run: _Run, skip: set[int]) -> dict[int, dict]:
+    """Start the context, resume it, or (once it wrote `done`) read its results without arming it."""
+    done = run.dir / "done"
+    if done.exists():
+        return {r["mutantId"]: r for r in read_jsonl(run.dir / "results.jsonl")}
     if not (run.dir / "tests.json").exists():
         run.dir.mkdir(exist_ok=True)
         _check("Prepare", run.agent.prepare(run.id))
         run.generation = run.agent.generation()
-        return _drive(run, skip)
+        results = _drive(run, skip)
+        done.touch()
+        return results
     tests = json.loads((run.dir / "tests.json").read_text(encoding="utf-8"))
     try:
         run.arm()
@@ -534,7 +540,9 @@ def _start_or_resume(run: _Run, skip: set[int]) -> dict[int, dict]:
         if "deployed source differs from repo" in str(e):
             raise AgentError(f"{e}; start a new run") from e
         raise
-    return _drive(run, skip, tests)
+    results = _drive(run, skip, tests)
+    done.touch()
+    return results
 
 
 def _drive(run: _Run, skip: set[int], tests: list[str] | None = None) -> dict[int, dict]:
