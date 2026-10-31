@@ -25,4 +25,6 @@ Config (paths relative to the config file):
       "ignoreCalls": ["MCMPrint"]
     }
 
+`contexts` (optional, default `["server"]`) lists the Lua contexts to run: `"server"`, `"client"`, or both. The server runs first. Each context has its own Prepare, dry run, coverage, checkpoints, recovery and resets, with its data under `DribbleSpecMutation/<runId>/<context>/`. A mutant runs in a later context only if no earlier context killed it. The combined `DribbleSpecMutation/<runId>/results.jsonl` and the summary give the status and its `context`: Killed, Timeout or RuntimeError if any context had it (in that order), Survived if a covering context passed every test, NoCoverage only if no context covers it. List `"client"` only when every test in the filter runs with writes and network sends stubbed deny-by-default: a mutant can reach client-only writes that never run on the server.
+
 `mod` is the `Mods/<Folder>` directory. `files` are globs under `<mod>/ScriptExtender/Lua`. The mod table comes from `<mod>/ScriptExtender/Config.json` (`ModTable`); in game the agent takes the ModuleUUID and the deployed directory from that loaded mod. The tests to run must be owned by that ModuleUUID. `testFilter` (`tags`, `name`) and `ignoreCalls` are optional.

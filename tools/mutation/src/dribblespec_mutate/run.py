@@ -46,7 +46,7 @@ class Agent(Protocol):
     def run_mutant(self, run_id: str, mutant_id: int, test_ids: list[str], attempt: int) -> str: ...
     def restore(self, run_id: str) -> str: ...
     def reset(self) -> None:
-        """Reset the server Lua context and return once it is available at a new generation."""
+        """Reset this agent's Lua context and return once it is available at a new generation."""
 
 
 def lua_str(value: str) -> str:
@@ -80,8 +80,8 @@ def decode_result(result: str) -> str:
     return json.loads(result[1:-1])[0]
 
 
-class ConsoleAgent:
-    """Agent calls sent as server evals through the shared BG3SE console broker."""
+class Console:
+    """One session with the shared BG3SE console broker."""
 
     def __init__(self):
         try:
@@ -91,31 +91,38 @@ class ConsoleAgent:
         except ImportError:
             raise AgentError("bg3se_console is not installed; run `uv pip install -e "
                              "C:/Users/AAD/Git/llm-skills/.agents/skills/bg3se-console-ops/bg3se-console-mcp`") from None
-        self._broker_disconnected = BrokerDisconnected
-        self._loop = asyncio.Runner()
-        self._session = SharedRuntimeSession(AgentRuntime)
-        self._loop.run(self._session.start())
+        self.broker_disconnected = BrokerDisconnected
+        self.loop = asyncio.Runner()
+        self.session = SharedRuntimeSession(AgentRuntime)
+        self.loop.run(self.session.start())
 
     def close(self) -> None:
         try:
-            self._loop.run(self._session.close())
+            self.loop.run(self.session.close())
         finally:
-            self._loop.close()
+            self.loop.close()
+
+
+class ConsoleAgent:
+    """Agent calls sent as evals in one Lua context through a `Console`."""
+
+    def __init__(self, console: Console, context: str):
+        self._console, self._context = console, context
 
     def _run(self, name: str, coro):
         try:
-            return self._loop.run(coro)
-        except self._broker_disconnected as e:
+            return self._console.loop.run(coro)
+        except self._console.broker_disconnected as e:
             raise AgentError(f"{name}: broker disconnected: {e}") from None
 
     def generation(self) -> int | None:
-        return self._run("status", self._session.status()).contexts.server.generation
+        return getattr(self._run("status", self._console.session.status()).contexts, self._context).generation
 
     def _call(self, name: str, args: str) -> str:
         expression = f"Ext.Json.Stringify({{ Mods.Dribbles.Mutation.{name}({args}) }})"
         if len(expression) > MAX_EXPRESSION:
             raise AgentError(f"{name} call is {len(expression)} characters; the console limit is {MAX_EXPRESSION}")
-        response = self._run(name, self._session.eval("server", expression, EVAL_DEADLINE_S))
+        response = self._run(name, self._console.session.eval(self._context, expression, EVAL_DEADLINE_S))
         if response.outcome != "succeeded":
             error = f"{response.error.code}: {response.error.message}" if response.error else response.outcome
             if response.outcome == "unknown":
@@ -139,20 +146,21 @@ class ConsoleAgent:
         return self._call("Restore", lua_str(run_id))
 
     def reset(self) -> None:
-        response = self._run("reset", self._session.reset("server", EVAL_DEADLINE_S))
-        server = next((c for c in response.contexts if c.context == "server"), None)
-        if response.outcome != "succeeded" or server is None or server.new_generation is None:
+        session, context = self._console.session, self._context
+        response = self._run("reset", session.reset(context, EVAL_DEADLINE_S))
+        reset = next((c for c in response.contexts if c.context == context), None)
+        if response.outcome != "succeeded" or reset is None or reset.new_generation is None:
             error = f"{response.error.code}: {response.error.message}" if response.error else response.outcome
-            raise AgentError(f"server reset failed: {error}")
+            raise AgentError(f"{context} reset failed: {error}")
         deadline = time.monotonic() + RESET_WAIT_S
         # Waits for BG3SE's ResetCompleted (after all mods load); the debugger reports `loaded` earlier.
         while True:
-            probe = self._run("eval", self._session.eval(
-                "server", "Mods.Dribbles ~= nil and Mods.Dribbles.Mutation ~= nil and Mods.Dribbles.Mutation.ResetCompleted == true", 5))
+            probe = self._run("eval", session.eval(
+                context, "Mods.Dribbles ~= nil and Mods.Dribbles.Mutation ~= nil and Mods.Dribbles.Mutation.ResetCompleted == true", 5))
             if probe.outcome == "succeeded" and probe.result == "true":
                 return
             if time.monotonic() >= deadline:
-                raise AgentError(f"the mutation agent was not loaded {RESET_WAIT_S:.0f} s after a server reset")
+                raise AgentError(f"the mutation agent was not loaded {RESET_WAIT_S:.0f} s after a {context} reset")
             time.sleep(RESET_POLL_S)
 
 
@@ -195,7 +203,7 @@ def _resume_hint(run_id: str) -> str:
 
 
 class GenerationChanged(Exception):
-    """The server Lua context generation changed while a line was pending."""
+    """The run's Lua context generation changed while a line was pending."""
 
 
 @dataclass
@@ -423,7 +431,7 @@ def _covering(plan: dict, coverage: list[dict]) -> dict[int, list[str]]:
             if "ignoredReason" not in m}
 
 
-def _baseline(run: _Run, test_ids: list[str]) -> tuple[list[dict], set[str]]:
+def _baseline(run: _Run, test_ids: list[str], skip: set[int]) -> tuple[list[dict], set[str]]:
     """Dry run and checkpoint, or read both from a stopped run that finished them; return passed coverage and excluded tests."""
     excluded_path = run.dir / "excluded.json"
     if excluded_path.exists():
@@ -433,17 +441,20 @@ def _baseline(run: _Run, test_ids: list[str]) -> tuple[list[dict], set[str]]:
     for name in ("coverage.jsonl", "checkpoint.jsonl"):
         (run.dir / name).unlink(missing_ok=True)
     coverage = _dry_run(run, test_ids)
-    return coverage, _checkpoint(run, {i: t for i, t in _covering(run.plan, coverage).items() if t})
+    return coverage, _checkpoint(run, {i: t for i, t in _covering(run.plan, coverage).items() if t and i not in skip})
 
 
-def _run_agent(run: _Run) -> None:
-    """Run the baseline, append the host-classified results, then run each covered mutant without a result."""
+def _run_agent(run: _Run, skip: set[int]) -> None:
+    """Run the baseline, append the host-classified results, then run each covered mutant without a result.
+
+    Mutants in `skip` (killed in an earlier context) get no line in this context.
+    """
     plan = run.plan
     test_ids = json.loads((run.dir / "tests.json").read_text(encoding="utf-8"))
     if not test_ids:
         raise AgentError(f"no tests match the test filter {json.dumps(plan['testFilter'])}")
-    coverage, excluded = _baseline(run, test_ids)
-    covering = _covering(plan, coverage)
+    coverage, excluded = _baseline(run, test_ids, skip)
+    covering = {i: t for i, t in _covering(plan, coverage).items() if i not in skip}
     results_path = run.dir / "results.jsonl"
     lines = read_jsonl(results_path)
     host = []
@@ -456,7 +467,7 @@ def _run_agent(run: _Run) -> None:
                         | {"attempt": current["attempt"], "resume": True})
     done = {r["mutantId"] for r in lines + host}
     for m in plan["mutants"]:
-        if m["id"] in done:
+        if m["id"] in done or m["id"] in skip:
             continue
         if "ignoredReason" in m:
             host.append(_host_result(m["id"], "Ignored", m["ignoredReason"]))
@@ -469,34 +480,64 @@ def _run_agent(run: _Run) -> None:
                  {r["mutantId"]: r for r in lines + host}, current and current["mutantId"])
 
 
-def run_plan(plan: dict, chunks: dict[str, str], root: Path, agent: Agent) -> dict[int, dict]:
-    """Write the plan under `root`, drive `agent`, and return the result per mutant id."""
-    run_id = plan["runId"]
-    run_dir = root / "DribbleSpecMutation" / run_id
+def run_plan(plan: dict, chunks: dict[str, str], root: Path, agents: dict[str, Agent]) -> dict[int, dict]:
+    """Write the plan under `root`, drive the agent of each plan context, and return the result per mutant id."""
+    run_dir = root / "DribbleSpecMutation" / plan["runId"]
     run_dir.mkdir(parents=True)
     for patch_path, chunk in chunks.items():
         (root / patch_path).write_text(chunk, encoding="utf-8", newline="")
     (run_dir / "plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
-
-    _check("Prepare", agent.prepare(run_id))
-    return _drive(_Run(plan, run_dir, agent, agent.generation()))
+    return _drive_contexts(plan, run_dir, agents)
 
 
-def resume_run(run_dir: Path, agent: Agent) -> dict[int, dict]:
-    """Continue the stopped run in `run_dir`: Restore, Prepare, then run the mutants without a result."""
-    plan = json.loads((run_dir / "plan.json").read_text(encoding="utf-8"))
-    tests = json.loads((run_dir / "tests.json").read_text(encoding="utf-8"))
-    run = _Run(plan, run_dir, agent)
+def resume_run(run_dir: Path, agents: dict[str, Agent]) -> dict[int, dict]:
+    """Continue the stopped run in `run_dir`: per context, Restore, Prepare, then run the mutants without a result."""
+    return _drive_contexts(json.loads((run_dir / "plan.json").read_text(encoding="utf-8")), run_dir, agents)
+
+
+# The combined status is the first one in this order over the contexts that have a line.
+COMBINE_ORDER = ("Killed", "Timeout", "RuntimeError", "Survived", "Ignored", "NoCoverage")
+
+
+def _drive_contexts(plan: dict, run_dir: Path, agents: dict[str, Agent]) -> dict[int, dict]:
+    """Drive each context in plan order, skipping the mutants an earlier context killed; write the combined results."""
+    by_context: dict[str, dict[int, dict]] = {}
+    for context in plan["contexts"]:
+        skip = {i for results in by_context.values() for i, r in results.items() if r["status"] == "Killed"}
+        run = _Run(plan, run_dir / context, agents[context])
+        try:
+            by_context[context] = _start_or_resume(run, skip)
+        except AgentError as e:
+            raise type(e)(f"{context}: {e}") from e
+    combined = {}
+    for m in plan["mutants"]:
+        lines = [(c, r[m["id"]]) for c, r in by_context.items() if m["id"] in r]
+        status = min((r["status"] for _, r in lines), key=COMBINE_ORDER.index)
+        contexts = [c for c, r in lines if r["status"] == status]
+        if status in ("Killed", "Timeout", "RuntimeError"):
+            contexts = contexts[:1]
+        combined[m["id"]] = dict(lines)[contexts[0]] | {"context": ",".join(contexts)}
+    (run_dir / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in combined.values()), encoding="utf-8")
+    return combined
+
+
+def _start_or_resume(run: _Run, skip: set[int]) -> dict[int, dict]:
+    if not (run.dir / "tests.json").exists():
+        run.dir.mkdir(exist_ok=True)
+        _check("Prepare", run.agent.prepare(run.id))
+        run.generation = run.agent.generation()
+        return _drive(run, skip)
+    tests = json.loads((run.dir / "tests.json").read_text(encoding="utf-8"))
     try:
         run.arm()
     except AgentError as e:
         if "deployed source differs from repo" in str(e):
             raise AgentError(f"{e}; start a new run") from e
         raise
-    return _drive(run, tests)
+    return _drive(run, skip, tests)
 
 
-def _drive(run: _Run, tests: list[str] | None = None) -> dict[int, dict]:
+def _drive(run: _Run, skip: set[int], tests: list[str] | None = None) -> dict[int, dict]:
     """Run a prepared run; Restore after it, or after an error unless the game may be hung."""
     agent, run_id, run_dir = run.agent, run.id, run.dir
     try:
@@ -504,7 +545,7 @@ def _drive(run: _Run, tests: list[str] | None = None) -> dict[int, dict]:
         if tests is not None and json.loads((run_dir / "tests.json").read_text(encoding="utf-8")) != tests:
             (run_dir / "tests.json").write_text(json.dumps(tests), encoding="utf-8")
             raise AgentError("tests changed since the run started; start a new run")
-        _run_agent(run)
+        _run_agent(run, skip)
     except GameUnresponsive:
         raise  # the game may be hung; resume calls Restore, then Prepare
     except AgentError as e:
@@ -520,7 +561,8 @@ def _drive(run: _Run, tests: list[str] | None = None) -> dict[int, dict]:
 
 
 def summarize(plan: dict, results: dict[int, dict]) -> str:
-    lines = [f"{results[m['id']]['status']:<12} {format_mutant(plan, m)}" for m in plan["mutants"]]
+    lines = [f"{results[m['id']]['status']:<12} {results[m['id']]['context']:<13} {format_mutant(plan, m)}"
+             for m in plan["mutants"]]
     counts = {s: sum(r["status"] == s for r in results.values()) for s in STATUSES}
     lines.append(", ".join(f"{s} {n}" for s, n in counts.items()))
     lines += ignored_per_file(plan)
@@ -544,11 +586,11 @@ def cmd_run(args) -> int:
     root = se_user_root()
     plan, chunks = build_plan(config, next_run_id(root))
     try:
-        agent = ConsoleAgent()
+        console = Console()
         try:
-            results = run_plan(plan, chunks, root, agent)
+            results = run_plan(plan, chunks, root, {c: ConsoleAgent(console, c) for c in plan["contexts"]})
         finally:
-            agent.close()
+            console.close()
     except AgentError as e:
         print(f"error: {e}")
         return 1
@@ -562,15 +604,16 @@ def cmd_resume(args) -> int:
     if not (run_dir / "plan.json").exists():
         print(f"error: no run {args.run_id} in {run_dir.parent}")
         return 1
+    plan = json.loads((run_dir / "plan.json").read_text(encoding="utf-8"))
     try:
-        agent = ConsoleAgent()
+        console = Console()
         try:
-            results = resume_run(run_dir, agent)
+            results = resume_run(run_dir, {c: ConsoleAgent(console, c) for c in plan["contexts"]})
         finally:
-            agent.close()
+            console.close()
     except AgentError as e:
         print(f"error: {e}")
         return 1
-    print(summarize(json.loads((run_dir / "plan.json").read_text(encoding="utf-8")), results))
+    print(summarize(plan, results))
     print(f"results: {run_dir / 'results.jsonl'}")
     return 0

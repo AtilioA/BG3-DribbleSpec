@@ -1,5 +1,6 @@
 -- Mutation agent (`Mods.Dribbles.Mutation`): installs host patch chunks and runs tests per mutant.
--- Each call returns "ok" or "error: <message>" and writes its data under `DribbleSpecMutation/<runId>/`.
+-- Each call returns "ok" or "error: <message>"; it reads the plan and patches from `DribbleSpecMutation/<runId>/`
+-- and writes its data under `DribbleSpecMutation/<runId>/<context>/`, so the server and client agents never share a file.
 local Runtime = Ext.Require("Shared/DribbleSpec/Mutation/Runtime.lua")
 local Filter = Ext.Require("Shared/DribbleSpec/Runner/Filter.lua")
 
@@ -33,6 +34,13 @@ end
 ---@return string
 local function runPath(runId, name)
     return string.format("DribbleSpecMutation/%s/%s", runId, name)
+end
+
+---@param runId string
+---@param name string
+---@return string
+local function dataPath(runId, name)
+    return runPath(runId, (Ext.IsServer() and "server/" or "client/") .. name)
 end
 
 ---@param path string
@@ -166,7 +174,7 @@ function Agent.Create(deps)
     ---@param runId string
     local function loadDryRunSteps(runId)
         dryRunSteps = {}
-        for line in (Ext.IO.LoadFile(runPath(runId, "coverage.jsonl")) or ""):gmatch("[^\n]+") do
+        for line in (Ext.IO.LoadFile(dataPath(runId, "coverage.jsonl")) or ""):gmatch("[^\n]+") do
             local ok, c = pcall(Ext.Json.Parse, line)
             if ok then
                 dryRunSteps[c.test] = c.status == "passed" and c.steps or nil
@@ -214,8 +222,8 @@ function Agent.Create(deps)
                 end
             end
             local testIds = resolveTests(deps.registry, p.testFilter, modOwner)
-            if not Ext.IO.SaveFile(runPath(runId, "tests.json"), Ext.Json.Stringify(testIds, { Beautify = false })) then
-                error("cannot write " .. runPath(runId, "tests.json"), 0)
+            if not Ext.IO.SaveFile(dataPath(runId, "tests.json"), Ext.Json.Stringify(testIds, { Beautify = false })) then
+                error("cannot write " .. dataPath(runId, "tests.json"), 0)
             end
 
             originals = targets
@@ -266,7 +274,7 @@ function Agent.Create(deps)
                         end
                         table.sort(hits)
                     end
-                    appendLine(runPath(runId, "coverage.jsonl"), {
+                    appendLine(dataPath(runId, "coverage.jsonl"), {
                         test = id,
                         status = status,
                         durationMs = clock() - started,
@@ -304,7 +312,7 @@ function Agent.Create(deps)
                         table.insert(failed, test.fullName)
                     end
                 end)
-                appendLine(runPath(runId, "checkpoint.jsonl"), {
+                appendLine(dataPath(runId, "checkpoint.jsonl"), {
                     set = set.set,
                     status = (#failed == 0 and passed == #set.tests) and "passed" or "failed",
                     failed = failed,
@@ -367,7 +375,7 @@ function Agent.Create(deps)
                         result.skipped)
                 end
             end
-            appendLine(runPath(runId, "results.jsonl"), result)
+            appendLine(dataPath(runId, "results.jsonl"), result)
         end)
     end
 

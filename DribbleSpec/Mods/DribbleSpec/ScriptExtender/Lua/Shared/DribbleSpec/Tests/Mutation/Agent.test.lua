@@ -10,6 +10,8 @@ Ext.Require("Shared/DribbleSpec/Tests/Mutation/LoopFixture.lua")
 
 local RUN_ID = "selftest-agent"
 local DIR = "DribbleSpecMutation/" .. RUN_ID .. "/"
+-- The agent writes its data in a directory per context.
+local DATA = DIR .. (Ext.IsServer() and "server/" or "client/")
 local PATCH = DIR .. "1.lua"
 local LOOP_PATCH = DIR .. "2.lua"
 local FIXTURE_DIR = "Mods/DribbleSpec/ScriptExtender/Lua/Shared/DribbleSpec/Tests/Mutation/"
@@ -35,8 +37,8 @@ local OWNED = { ownerModuleUUID = ModuleUUID }
 local function writePlan(sourceHash, extraFiles)
     Ext.IO.SaveFile(PATCH, Ext.IO.LoadFile(FIXTURE_DIR .. "Fixture.patch.txt", "data"))
     Ext.IO.SaveFile(LOOP_PATCH, Ext.IO.LoadFile(FIXTURE_DIR .. "LoopFixture.patch.txt", "data"))
-    Ext.IO.SaveFile(DIR .. "coverage.jsonl", "")
-    Ext.IO.SaveFile(DIR .. "results.jsonl", "")
+    Ext.IO.SaveFile(DATA .. "coverage.jsonl", "")
+    Ext.IO.SaveFile(DATA .. "results.jsonl", "")
     Ext.IO.SaveFile(DIR .. "plan.json", Ext.Json.Stringify({
         runId = RUN_ID,
         modTable = "Dribbles",
@@ -112,7 +114,7 @@ end
 ---@return table[]
 local function readLines(name)
     local lines = {}
-    for line in (Ext.IO.LoadFile(DIR .. name) or ""):gmatch("[^\n]+") do
+    for line in (Ext.IO.LoadFile(DATA .. name) or ""):gmatch("[^\n]+") do
         table.insert(lines, Ext.Json.Parse(line))
     end
     return lines
@@ -134,7 +136,7 @@ DribbleSpec.describe("DribbleSpec Mutation agent", { tags = { "mutation" } }, fu
         writePlan(FIXTURE_HASH)
         Assertions.Equals(agent.Prepare(RUN_ID), "ok", "Prepare")
         Assertions.Equals(MutationFixture.IsAtLeast ~= original, true, "patched")
-        Assertions.Equals(Ext.IO.LoadFile(DIR .. "tests.json"),
+        Assertions.Equals(Ext.IO.LoadFile(DATA .. "tests.json"),
             Ext.Json.Stringify({ ABOVE, OTHER, SKIPPED, SKIPS, HOOK_TEST, LOOP, SWALLOW, FAR }, { Beautify = false }), "tests.json")
     end)
 
@@ -146,7 +148,7 @@ DribbleSpec.describe("DribbleSpec Mutation agent", { tags = { "mutation" } }, fu
         end)
         writePlan(FIXTURE_HASH)
         Assertions.Equals(agent.Prepare(RUN_ID), "ok", "Prepare")
-        Assertions.Equals(Ext.IO.LoadFile(DIR .. "tests.json"),
+        Assertions.Equals(Ext.IO.LoadFile(DATA .. "tests.json"),
             Ext.Json.Stringify({ ABOVE, OTHER, SKIPPED, SKIPS, HOOK_TEST, LOOP, SWALLOW, FAR }, { Beautify = false }), "tests.json")
     end)
 
@@ -194,9 +196,9 @@ DribbleSpec.describe("DribbleSpec Mutation agent", { tags = { "mutation" } }, fu
         Ext.IO.SaveFile(blockedDir .. "plan.json",
             (Ext.IO.LoadFile(blockedDir .. "plan.json"):gsub(RUN_ID, "selftest-blocked")))
         -- A directory named tests.json makes SaveFile fail.
-        Ext.IO.SaveFile(blockedDir .. "tests.json/blocker", "")
-        Assertions.Equals(agent.Prepare("selftest-blocked"),
-            "error: cannot write DribbleSpecMutation/selftest-blocked/tests.json", "Prepare")
+        local blockedData = blockedDir .. (Ext.IsServer() and "server/" or "client/")
+        Ext.IO.SaveFile(blockedData .. "tests.json/blocker", "")
+        Assertions.Equals(agent.Prepare("selftest-blocked"), "error: cannot write " .. blockedData .. "tests.json", "Prepare")
         Assertions.Equals(MutationFixture.IsAtLeast, original, "not patched")
         Assertions.Equals(agent.Prepare(RUN_ID), "ok", "a later Prepare is not refused")
     end)
@@ -354,7 +356,7 @@ DribbleSpec.describe("DribbleSpec Mutation agent", { tags = { "mutation" } }, fu
         end)
         writePlan(FIXTURE_HASH)
         agent.Prepare(RUN_ID)
-        Ext.IO.SaveFile(DIR .. "checkpoint.jsonl", "")
+        Ext.IO.SaveFile(DATA .. "checkpoint.jsonl", "")
         Assertions.Equals(agent.Checkpoint(RUN_ID, {
             { set = 4, tests = { ABOVE, "Extra needs clean" } },
             { set = 5, tests = { "Extra dirties", "Extra needs clean" } },
@@ -371,7 +373,7 @@ DribbleSpec.describe("DribbleSpec Mutation agent", { tags = { "mutation" } }, fu
     DribbleSpec.test("Checkpoint fails a set with a skipped test", function()
         writePlan(FIXTURE_HASH)
         agent.Prepare(RUN_ID)
-        Ext.IO.SaveFile(DIR .. "checkpoint.jsonl", "")
+        Ext.IO.SaveFile(DATA .. "checkpoint.jsonl", "")
         Assertions.Equals(agent.Checkpoint(RUN_ID, { { set = 1, tests = { ABOVE, SKIPPED } } }), "ok", "Checkpoint")
         local line = readLines("checkpoint.jsonl")[1]
         Assertions.Equals(line.status, "failed", "status")
@@ -387,7 +389,7 @@ DribbleSpec.describe("DribbleSpec Mutation agent", { tags = { "mutation" } }, fu
 
     DribbleSpec.test("Prepare rebuilds the dry-run steps from coverage.jsonl", function()
         writePlan(FIXTURE_HASH)
-        Ext.IO.SaveFile(DIR .. "coverage.jsonl", Ext.Json.Stringify({ test = LOOP, status = "passed", steps = 300,
+        Ext.IO.SaveFile(DATA .. "coverage.jsonl", Ext.Json.Stringify({ test = LOOP, status = "passed", steps = 300,
             hits = {}, durationMs = 0 }, { Beautify = false }) .. "\n" .. Ext.Json.Stringify({ test = SKIPPED,
             status = "skipped", steps = 900, hits = {}, durationMs = 0 }, { Beautify = false }) .. "\n")
         agent.Prepare(RUN_ID)

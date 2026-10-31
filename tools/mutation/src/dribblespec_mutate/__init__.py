@@ -15,6 +15,7 @@ class ConfigError(Exception):
 
 
 CUT_KEYS = ("modTable", "modDirectory", "ownerModuleUUID", "luaRoot")
+CONTEXTS = ("server", "client")  # also the run order
 
 
 @dataclass
@@ -25,6 +26,7 @@ class Config:
     files: list[str]
     testFilter: dict
     ignoreCalls: list[str]
+    contexts: list[str]
 
 
 def load_config(path: Path) -> Config:
@@ -57,7 +59,12 @@ def load_config(path: Path) -> Config:
     ignore_calls = data.get("ignoreCalls", [])
     if not isinstance(ignore_calls, list) or not all(isinstance(c, str) for c in ignore_calls):
         raise ConfigError(f"{path}: 'ignoreCalls' must be a list of strings")
-    return Config(path.parent, mod_table, mod / "ScriptExtender" / "Lua", files, test_filter, ignore_calls)
+    contexts = data.get("contexts", ["server"])
+    if (not isinstance(contexts, list) or not contexts or len(set(contexts)) != len(contexts)
+            or not all(c in CONTEXTS for c in contexts)):
+        raise ConfigError(f"{path}: 'contexts' must be a non-empty list of distinct \"server\" and \"client\"")
+    return Config(path.parent, mod_table, mod / "ScriptExtender" / "Lua", files, test_filter, ignore_calls,
+                  [c for c in CONTEXTS if c in contexts])
 
 
 def fnv1a32(data: bytes) -> str:
@@ -90,7 +97,7 @@ def build_plan(config: Config, run_id: str) -> tuple[dict, dict[str, str]]:
                 record["ignoredReason"] = m.ignoredReason
             mutants.append(record)
     plan = {"runId": run_id, "modTable": config.modTable, "testFilter": config.testFilter,
-            "files": files, "mutants": mutants}
+            "contexts": config.contexts, "files": files, "mutants": mutants}
     return plan, chunks
 
 

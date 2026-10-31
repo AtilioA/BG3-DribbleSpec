@@ -51,7 +51,7 @@ def test_list_prints_mutants_and_writes_plan_and_chunks(tmp_path, capsys):
     assert [m["id"] for m in plan["mutants"]] == [1, 2, 3, 4]
     assert plan["mutants"][2] == {"file": 2, "id": 3, "operator": "RelationalBoundary", "original": "<",
                                   "replacement": "<=", "line": 3}
-    assert set(plan) == {"runId", "modTable", "testFilter", "files", "mutants"}
+    assert set(plan) == {"runId", "modTable", "testFilter", "contexts", "files", "mutants"}
     assert plan["modTable"] == "M"
     assert set(plan["files"][0]) == {"index", "path", "sourceHash", "targets"}
     assert plan["testFilter"] == {"tags": ["x"]}
@@ -164,3 +164,19 @@ def test_list_never_reuses_a_run_directory(tmp_path, capsys):
     assert len(runs) == 2
     for run in runs:
         assert json.loads((run / "plan.json").read_text())["runId"] == run.name
+
+
+@pytest.mark.parametrize("contexts, expected", [(None, ["server"]), (["client", "server"], ["server", "client"]),
+                                                (["client"], ["client"])])
+def test_plan_contexts_default_to_server_and_run_server_first(tmp_path, contexts, expected):
+    config = write_project(tmp_path, **({} if contexts is None else {"contexts": contexts}))
+    assert main(["list", "--config", str(config), "--out", str(tmp_path / "out")]) == 0
+    (run_dir,) = (tmp_path / "out" / "DribbleSpecMutation").iterdir()
+    assert json.loads((run_dir / "plan.json").read_text())["contexts"] == expected
+
+
+@pytest.mark.parametrize("contexts", [[], ["server", "server"], ["both"], "server"])
+def test_list_rejects_bad_contexts(tmp_path, capsys, contexts):
+    config = write_project(tmp_path, contexts=contexts)
+    assert main(["list", "--config", str(config)]) == 1
+    assert "'contexts'" in capsys.readouterr().err
