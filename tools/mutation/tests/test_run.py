@@ -844,3 +844,12 @@ def test_a_server_resume_timeout_then_the_client_result(tmp_path, client_kills, 
     client.killed = {2} if client_kills else set()
     results = run.resume_run(tmp_path / "DribbleSpecMutation" / "r1", {"server": FakeAgent(tmp_path), "client": client})
     assert (results[2]["status"], results[2]["context"]) == expected
+
+
+def test_a_stale_coverage_flag_is_deleted_and_the_contexts_reset_before_the_run(tmp_path):
+    (tmp_path / "DribbleSpecCoverage").mkdir()
+    (tmp_path / "DribbleSpecCoverage/active.json").write_text("{}")
+    agent = FakeAgent(tmp_path)
+    run_plan(PLAN, {}, tmp_path, {"server": agent})
+    assert agent.calls[:2] == ["Reset", "Prepare"]
+    assert not (tmp_path / "DribbleSpecCoverage/active.json").exists()

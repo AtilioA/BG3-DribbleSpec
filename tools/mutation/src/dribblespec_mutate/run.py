@@ -22,6 +22,7 @@ DRY_RUN_BATCH_MS = 10000
 CALL_OVERHEAD = 200  # characters of an eval around its test id list
 RESET_WAIT_S = 60.0  # after a reset, until the mutation agent is loaded again
 RESET_POLL_S = 0.1
+COVERAGE_FLAG = "DribbleSpecCoverage/active.json"  # written by dribblespec-coverage while its run is active
 
 
 class AgentError(Exception):
@@ -501,6 +502,12 @@ COMBINE_ORDER = ("Killed", "Timeout", "RuntimeError", "Survived", "Ignored", "No
 
 def _drive_contexts(plan: dict, run_dir: Path, agents: dict[str, Agent]) -> dict[int, dict]:
     """Drive each context in plan order, skipping the mutants an earlier context killed; write the combined results."""
+    # A flag left by a stopped coverage run keeps the contexts instrumented after each reset.
+    coverage_flag = run_dir.parents[1] / COVERAGE_FLAG
+    if coverage_flag.exists():
+        coverage_flag.unlink()
+        for context in plan["contexts"]:
+            agents[context].reset()
     by_context: dict[str, dict[int, dict]] = {}
     for context in plan["contexts"]:
         skip = {i for results in by_context.values() for i, r in results.items() if r["status"] == "Killed"}
