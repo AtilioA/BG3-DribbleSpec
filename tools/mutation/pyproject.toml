@@ -14,6 +14,7 @@ dependencies = [
 
 [project.scripts]
 dribblespec-mutate = "dribblespec_mutate:main"
+dribblespec-coverage = "dribblespec_coverage:main"
 
 [build-system]
 requires = ["hatchling"]
