@@ -50,8 +50,6 @@ class Instrumented:
     chunk: str
     targets: list[str]
     mutants: list[Mutant]
-    probes: list[tuple[int, int]]  # (probe id, line) per probed statement, in id order
-    unmeasured: list[int]  # statement start lines with no probe
 
 
 def _walk(node: Node):
@@ -174,20 +172,8 @@ def _sites(stmt: Node, ignore_calls: set[str]):
                 yield n, "call", [("RemoveCall", callee.text.decode(), "", callee)]
 
 
-# Statements that run no code of their own get no probe.
-UNPROBED = ("comment", "empty_statement", "label_statement")
-
-
-def _is_statement(node: Node) -> bool:
-    return node.is_named and node.parent is not None and node.parent.type in ("block", "chunk") and node.type not in UNPROBED
-
-
-def instrument(source: bytes, first_id: int = 1, ignore_calls: Sequence[str] = (),
-               first_probe: int | None = None) -> Instrumented:
-    """Return the patch chunk, target names, and mutants (ids from first_id) for one file.
-
-    With `first_probe`, each statement inside installed code gets a line probe `__M.L(id)` (ids from first_probe).
-    """
+def instrument(source: bytes, first_id: int = 1, ignore_calls: Sequence[str] = ()) -> Instrumented:
+    """Return the patch chunk, target names, and mutants (ids from first_id) for one file."""
     try:
         source.decode("utf-8")
     except UnicodeDecodeError as e:
@@ -334,17 +320,6 @@ def instrument(source: bytes, first_id: int = 1, ignore_calls: Sequence[str] = (
             return f"(not __M.On({site_id}))" if node.type == "true" else f"(__M.On({site_id}))"
         if node.child_count == 0:
             return node.text.decode()
-        if probing and node.type == "block":
-            out, pos = [], node.start_byte
-            for child in node.children:
-                out.append(source[pos : child.start_byte].decode())
-                if _is_statement(child):
-                    probes.append((first_probe + len(probes), child.start_point[0] + 1))
-                    out.append(f"__M.L({probes[-1][0]}); ")
-                out.append(render(child))
-                pos = child.end_byte
-            out.append(source[pos : node.end_byte].decode())
-            return "".join(out)
         if node.type == "binary_expression":
             left_node, right_node = node.child_by_field_name("left"), node.child_by_field_name("right")
             for kind in ("cmp", "arith", "logical"):
@@ -386,22 +361,15 @@ def instrument(source: bytes, first_id: int = 1, ignore_calls: Sequence[str] = (
         out.append(source[pos : node.end_byte].decode())
         return "".join(out)
 
-    # Only code that runs solely through the patch is measured; load-time code runs before any test.
-    measured = installed | {local_funcs[n].start_byte for n in patchable}
-    probes: list[tuple[int, int]] = []
-    probing = False
     out = [PREFIX]
     pos = 0
     for stmt in root.children:
         out.append(source[pos : stmt.start_byte].decode())
         text = stmt.text.decode()
-        probing = first_probe is not None and stmt.start_byte in measured
         if stmt.type == "comment" or stmt.start_byte in rendered:
             out.append(render(stmt) if stmt.type != "comment" else text)
         else:
             out.append("".join(c if c in "\r\n" else " " for c in text))
         pos = stmt.end_byte
     out.append(source[pos:].decode())
-    lines = {line for _, line in probes}
-    unmeasured = sorted({n.start_point[0] + 1 for n in _walk(root) if _is_statement(n)} - lines) if first_probe is not None else []
-    return Instrumented("".join(out), targets, mutants, probes, unmeasured)
+    return Instrumented("".join(out), targets, mutants)

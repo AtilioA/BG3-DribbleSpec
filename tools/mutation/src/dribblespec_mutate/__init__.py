@@ -75,29 +75,21 @@ def fnv1a32(data: bytes) -> str:
     return f"{h:08x}"
 
 
-def build_plan(config: Config, run_id: str, probes: bool = False) -> tuple[dict, dict[str, str]]:
-    """Return the plan and the patch chunks keyed by `DribbleSpecMutation/<runId>/<index>.lua`.
-
-    With `probes`, the chunks get line probes and each file entry gets its `probes` ([id, line]) and `unmeasured` lines.
-    """
+def build_plan(config: Config, run_id: str) -> tuple[dict, dict[str, str]]:
+    """Return the plan and the patch chunks keyed by `DribbleSpecMutation/<runId>/<index>.lua`."""
     lua_root = config.lua_root
     paths = sorted({p.relative_to(lua_root).as_posix() for g in config.files for p in lua_root.glob(g) if p.is_file()})
     if not paths:
         raise ConfigError(f"no files match {config.files} under {lua_root}")
     files, mutants, chunks = [], [], {}
-    probe_count = 0
     for index, rel in enumerate(paths, start=1):
         source = (lua_root / rel).read_bytes()
         try:
-            result = instrument(source, first_id=len(mutants) + 1, ignore_calls=config.ignoreCalls,
-                                first_probe=probe_count + 1 if probes else None)
+            result = instrument(source, first_id=len(mutants) + 1, ignore_calls=config.ignoreCalls)
         except SourceError as e:
             raise SourceError(f"{rel}: {e}") from None
         chunks[f"DribbleSpecMutation/{run_id}/{index}.lua"] = result.chunk
         files.append({"index": index, "path": rel, "sourceHash": fnv1a32(source), "targets": result.targets})
-        if probes:
-            files[-1] |= {"probes": [list(p) for p in result.probes], "unmeasured": result.unmeasured}
-            probe_count += len(result.probes)
         for m in result.mutants:
             record = {"file": index, "id": m.id, "operator": m.operator, "original": m.original,
                       "replacement": m.replacement, "line": m.line}
@@ -160,7 +152,6 @@ def main(argv: list[str] | None = None) -> int:
     p_list.add_argument("--config", required=True, help="path to the mutation config JSON")
     p_list.add_argument("--out", help="work directory (default: .dribblespec-mutation/ next to the config)")
     p_list.set_defaults(func=cmd_list)
-    from .coverage import cmd_coverage
     from .run import cmd_resume, cmd_run
 
     p_run = sub.add_parser("run", help="run the mutants in the game and print the summary")
@@ -169,9 +160,6 @@ def main(argv: list[str] | None = None) -> int:
     p_resume = sub.add_parser("resume", help="continue a stopped run and print the summary")
     p_resume.add_argument("run_id", help="the run id that the stopped run printed")
     p_resume.set_defaults(func=cmd_resume)
-    p_coverage = sub.add_parser("coverage", help="run each test once with line probes; write lcov.info and print the summary")
-    p_coverage.add_argument("--config", required=True, help="path to the mutation config JSON")
-    p_coverage.set_defaults(func=cmd_coverage)
     args = parser.parse_args(argv)
     try:
         return args.func(args)

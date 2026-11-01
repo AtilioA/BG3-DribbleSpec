@@ -250,7 +250,7 @@ function Agent.Create(deps)
             local ok, err = xpcall(function()
                 Runtime.a = 0
                 for _, id in ipairs(testIds) do
-                    Runtime.hits, Runtime.lines, Runtime.steps = {}, {}, 0
+                    Runtime.hits, Runtime.steps = {}, 0
                     local started = clock()
                     local run = deps.run(runOptions({ id }))
                     local result, failed
@@ -266,17 +266,13 @@ function Agent.Create(deps)
                     end
                     local status = result.status
                     -- Skipped tests also get a line, so the host can see every id of a batch finish.
-                    local hits, lines = {}, {}
+                    local hits = {}
                     if status == "passed" then
                         dryRunSteps[id] = Runtime.steps
                         for hit in pairs(Runtime.hits) do
                             table.insert(hits, hit)
                         end
                         table.sort(hits)
-                        for line in pairs(Runtime.lines) do
-                            table.insert(lines, line)
-                        end
-                        table.sort(lines)
                     end
                     appendLine(dataPath(runId, "coverage.jsonl"), {
                         test = id,
@@ -284,12 +280,11 @@ function Agent.Create(deps)
                         durationMs = clock() - started,
                         steps = Runtime.steps,
                         hits = hits,
-                        lines = lines,
                         skipReason = status == "skipped" and (result.skipReason or "skipped") or nil,
                     })
                 end
             end, function(e) return tostring(e) end)
-            Runtime.hits, Runtime.lines, Runtime.steps = nil, nil, 0
+            Runtime.hits, Runtime.steps = nil, 0
             if not ok then
                 error(err, 0)
             end

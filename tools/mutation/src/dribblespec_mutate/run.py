@@ -482,17 +482,12 @@ def _run_agent(run: _Run, skip: set[int]) -> None:
 
 def run_plan(plan: dict, chunks: dict[str, str], root: Path, agents: dict[str, Agent]) -> dict[int, dict]:
     """Write the plan under `root`, drive the agent of each plan context, and return the result per mutant id."""
-    return _drive_contexts(plan, write_run(plan, chunks, root), agents)
-
-
-def write_run(plan: dict, chunks: dict[str, str], root: Path) -> Path:
-    """Write the plan and patch chunks under `root` and return the new run directory."""
     run_dir = root / "DribbleSpecMutation" / plan["runId"]
     run_dir.mkdir(parents=True)
     for patch_path, chunk in chunks.items():
         (root / patch_path).write_text(chunk, encoding="utf-8", newline="")
     (run_dir / "plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
-    return run_dir
+    return _drive_contexts(plan, run_dir, agents)
 
 
 def resume_run(run_dir: Path, agents: dict[str, Agent]) -> dict[int, dict]:
