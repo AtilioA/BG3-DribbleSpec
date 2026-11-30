@@ -164,7 +164,7 @@ def run_coverage(plan: dict, chunks: dict[str, str], root: Path, agents: dict[st
 
 
 def cmd_run(args) -> int:
-    config = load_config(Path(args.config))
+    config = load_config(Path(args.config), args.context)
     root = se_user_root()
     plan, chunks = build_plan(config, next_run_id(root))
     try:

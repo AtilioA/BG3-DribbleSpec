@@ -597,7 +597,7 @@ def summarize(plan: dict, results: dict[int, dict]) -> str:
 
 
 def cmd_run(args) -> int:
-    config = load_config(Path(args.config))
+    config = load_config(Path(args.config), args.group, args.context)
     root = se_user_root()
     plan, chunks = build_plan(config, next_run_id(root))
     try:

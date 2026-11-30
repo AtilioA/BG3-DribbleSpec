@@ -16,8 +16,9 @@ def write_project(tmp_path: Path, **config) -> Path:
     (lua / "Shared" / "A.lua").write_text("A = {}\nfunction A.f(x)\n  return x\nend\n")
     (lua / "Shared" / "Tests" / "A.test.lua").write_text("x = 1\n")
     (tmp_path / LUA.parent / "Config.json").write_text('{"ModTable": "M"}', encoding="utf-8-sig")
-    path = tmp_path / "coverage.config.json"
-    path.write_text(json.dumps({"mod": "Mods/Folder", **config}))
+    path = tmp_path / "dribblespec.config.json"
+    coverage = {k: config.pop(k) for k in ("include", "testFilter") if k in config}
+    path.write_text(json.dumps({"mod": "Mods/Folder", "coverage": coverage, **config}))
     return path
 
 

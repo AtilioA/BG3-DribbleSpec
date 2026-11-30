@@ -12,7 +12,7 @@ def test_source_hash_is_fnv1a32_and_ignores_crlf():
     assert fnv1a32(b"a") == "e40c292c"
     assert fnv1a32(b"x = 1\r\ny = 2\r\n") == fnv1a32(b"x = 1\ny = 2\n")
 
-MCM_CONFIG = Path(r"C:\Users\AAD\Git\BG3-MCM\mutation.config.json")
+MCM_CONFIG = Path(r"C:\Users\AAD\Git\BG3-MCM\dribblespec.config.json")
 
 
 LUA = Path("Mods/Folder/ScriptExtender/Lua")
@@ -25,9 +25,9 @@ def write_project(tmp_path: Path, **overrides) -> Path:
     (lua / "A.lua").write_text("A = {}\nfunction A.g(x) return x >= 2 end\n")
     (lua / "skip.txt").write_text("")
     (tmp_path / LUA.parent / "Config.json").write_text('{"RequiredVersion": 1, "ModTable": "M"}', encoding="utf-8-sig")
-    config = tmp_path / "mutation.config.json"
+    config = tmp_path / "dribblespec.config.json"
     config.write_text(json.dumps({
-        "mod": "Mods/Folder", "files": ["Shared/*.lua"], "testFilter": {"tags": ["x"]}, "ignoreCalls": [],
+        "mod": "Mods/Folder", "mutation": {"groups": {"default": {"files": ["Shared/*.lua"], "testFilter": {"tags": ["x"]}}}},
         **overrides,
     }))
     return config
@@ -98,7 +98,7 @@ def test_list_fails_without_mod_table(tmp_path, capsys):
 
 @pytest.mark.skipif(not MCM_CONFIG.exists(), reason="MCM repo not present")
 def test_list_on_mcm_validators_includes_spike_mutants(tmp_path, capsys, lua):
-    assert main(["list", "--config", str(MCM_CONFIG), "--out", str(tmp_path)]) == 0
+    assert main(["list", "--config", str(MCM_CONFIG), "--group", "validators", "--out", str(tmp_path)]) == 0
     out = capsys.readouterr().out
     for line in [
         "Shared/Helpers/Validators/SliderIntValidator.lua:16 RelationalBoundary >= -> >",
@@ -112,7 +112,7 @@ def test_list_on_mcm_validators_includes_spike_mutants(tmp_path, capsys, lua):
     assert plan["modTable"] == "BG3MCM"
     mcm = json.loads(MCM_CONFIG.read_text())
     lua_root = MCM_CONFIG.parent / mcm["mod"] / "ScriptExtender" / "Lua"
-    ignore_calls = mcm["ignoreCalls"]
+    ignore_calls = mcm["mutation"]["ignoreCalls"]
     for f in plan["files"]:
         source = (lua_root / f["path"]).read_bytes().decode()
         chunk = (run_dir / f"{f['index']}.lua").read_bytes().decode()
@@ -166,7 +166,7 @@ def test_list_never_reuses_a_run_directory(tmp_path, capsys):
         assert json.loads((run / "plan.json").read_text())["runId"] == run.name
 
 
-@pytest.mark.parametrize("contexts, expected", [(None, ["server"]), (["client", "server"], ["server", "client"]),
+@pytest.mark.parametrize("contexts, expected", [(None, ["server", "client"]), (["client", "server"], ["server", "client"]),
                                                 (["client"], ["client"])])
 def test_plan_contexts_default_to_server_and_run_server_first(tmp_path, contexts, expected):
     config = write_project(tmp_path, **({} if contexts is None else {"contexts": contexts}))

@@ -36,8 +36,12 @@ def _globs(data: dict, key: str, default: list[str], path: Path) -> list[str]:
     return value
 
 
-def load_config(path: Path) -> Config:
+def load_config(path: Path, context: str | None = None) -> Config:
     data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ConfigError(f"{path}: config must be an object")
+    if any(k in data for k in ("include", "files", "testFilter", "ignoreCalls")):
+        raise ConfigError(f"{path}: legacy flat configuration is not supported")
     if not isinstance(data.get("mod"), str) or not data["mod"]:
         raise ConfigError(f"{path}: 'mod' must be a non-empty path to the Mods/<Folder> directory")
     mod = (path.parent / data["mod"]).resolve()
@@ -50,14 +54,17 @@ def load_config(path: Path) -> Config:
         raise ConfigError(f"{se_config}: must be a JSON object") from None
     if not isinstance(mod_table, str) or not mod_table:
         raise ConfigError(f"{se_config}: 'ModTable' must be a non-empty string")
-    test_filter = data.get("testFilter", {})
+    coverage = data.get("coverage")
+    if not isinstance(coverage, dict):
+        raise ConfigError(f"{path}: coverage must be an object")
+    test_filter = coverage.get("testFilter", {})
     if not isinstance(test_filter, dict):
         raise ConfigError(f"{path}: 'testFilter' must be an object")
-    contexts = data.get("contexts", list(CONTEXTS))
+    contexts = [context] if context else data.get("contexts", list(CONTEXTS))
     if (not isinstance(contexts, list) or not contexts or len(set(contexts)) != len(contexts)
             or not all(c in CONTEXTS for c in contexts)):
         raise ConfigError(f"{path}: 'contexts' must be a non-empty list of distinct \"server\" and \"client\"")
-    return Config(mod, mod_table, mod / "ScriptExtender" / "Lua", _globs(data, "include", ["**/*.lua"], path),
+    return Config(mod, mod_table, mod / "ScriptExtender" / "Lua", _globs(coverage, "include", ["**/*.lua"], path),
                   _globs(data, "exclude", [], path), test_filter, [c for c in CONTEXTS if c in contexts])
 
 
@@ -160,9 +167,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="dribblespec-coverage", description="Line coverage for DribbleSpec mods.")
     sub = parser.add_subparsers(dest="command", required=True)
     p_run = sub.add_parser("run", help="run the tests with line probes; write lcov.info and print the summary")
-    p_run.add_argument("--config", required=True, help="path to coverage.config.json")
+    p_run.add_argument("--config", required=True, help="path to dribblespec.config.json")
     from .run import cmd_run
 
+    p_run.add_argument("--context", choices=CONTEXTS)
     p_run.set_defaults(func=cmd_run)
     args = parser.parse_args(argv)
     try:

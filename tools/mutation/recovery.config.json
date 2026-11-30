@@ -1,5 +1,18 @@
 {
   "mod": "../../DribbleSpec/Mods/DribbleSpec",
-  "files": ["Shared/DribbleSpec/Tests/Mutation/Dirty*Fixture.lua"],
-  "testFilter": { "name": "DribbleSpec Mutation recovery fixture" }
+  "contexts": [
+    "server"
+  ],
+  "mutation": {
+    "groups": {
+      "default": {
+        "files": [
+          "Shared/DribbleSpec/Tests/Mutation/Dirty*Fixture.lua"
+        ],
+        "testFilter": {
+          "name": "DribbleSpec Mutation recovery fixture"
+        }
+      }
+    }
+  }
 }

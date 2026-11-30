@@ -27,11 +27,14 @@ class Config:
     testFilter: dict
     ignoreCalls: list[str]
     contexts: list[str]
+    exclude: list[str]
 
 
-def load_config(path: Path) -> Config:
+def load_config(path: Path, group: str = "default", context: str | None = None) -> Config:
     data = json.loads(path.read_text(encoding="utf-8"))
-    for key in CUT_KEYS:
+    if not isinstance(data, dict):
+        raise ConfigError(f"{path}: config must be an object")
+    for key in (*CUT_KEYS, "files", "testFilter", "ignoreCalls", "include"):
         if key in data:
             raise ConfigError(f"{path}: '{key}' is no longer supported; set 'mod' to the Mods/<Folder> directory "
                               "(relative to the config) and remove 'modTable', 'modDirectory', 'ownerModuleUUID', 'luaRoot'")
@@ -50,21 +53,30 @@ def load_config(path: Path) -> Config:
     mod_table = se_data.get("ModTable")
     if not isinstance(mod_table, str) or not mod_table:
         raise ConfigError(f"{se_config}: 'ModTable' must be a non-empty string")
-    files = data.get("files")
+    mutation = data.get("mutation")
+    if not isinstance(mutation, dict) or not isinstance(mutation.get("groups"), dict):
+        raise ConfigError(f"{path}: mutation.groups must be an object")
+    selection = mutation["groups"].get(group)
+    if not isinstance(selection, dict):
+        raise ConfigError(f"{path}: unknown mutation group {group!r}")
+    files = selection.get("files")
     if not isinstance(files, list) or not files or not all(isinstance(f, str) for f in files):
         raise ConfigError(f"{path}: 'files' must be a non-empty list of globs")
-    test_filter = data.get("testFilter", {})
+    test_filter = selection.get("testFilter", {})
     if not isinstance(test_filter, dict):
         raise ConfigError(f"{path}: 'testFilter' must be an object")
-    ignore_calls = data.get("ignoreCalls", [])
+    ignore_calls = mutation.get("ignoreCalls", [])
     if not isinstance(ignore_calls, list) or not all(isinstance(c, str) for c in ignore_calls):
         raise ConfigError(f"{path}: 'ignoreCalls' must be a list of strings")
-    contexts = data.get("contexts", ["server"])
+    contexts = [context] if context else data.get("contexts", ["server", "client"])
     if (not isinstance(contexts, list) or not contexts or len(set(contexts)) != len(contexts)
             or not all(c in CONTEXTS for c in contexts)):
         raise ConfigError(f"{path}: 'contexts' must be a non-empty list of distinct \"server\" and \"client\"")
+    exclude = data.get("exclude", [])
+    if not isinstance(exclude, list) or not all(isinstance(g, str) and g for g in exclude):
+        raise ConfigError(f"{path}: exclude must be a list of globs")
     return Config(path.parent, mod_table, mod / "ScriptExtender" / "Lua", files, test_filter, ignore_calls,
-                  [c for c in CONTEXTS if c in contexts])
+                  [c for c in CONTEXTS if c in contexts], exclude)
 
 
 def fnv1a32(data: bytes) -> str:
@@ -78,7 +90,8 @@ def fnv1a32(data: bytes) -> str:
 def build_plan(config: Config, run_id: str) -> tuple[dict, dict[str, str]]:
     """Return the plan and the patch chunks keyed by `DribbleSpecMutation/<runId>/<index>.lua`."""
     lua_root = config.lua_root
-    paths = sorted({p.relative_to(lua_root).as_posix() for g in config.files for p in lua_root.glob(g) if p.is_file()})
+    from dribblespec_coverage import _matches
+    paths = sorted({p.relative_to(lua_root).as_posix() for g in config.files for p in lua_root.glob(g) if p.is_file()} - _matches(lua_root, config.exclude))
     if not paths:
         raise ConfigError(f"no files match {config.files} under {lua_root}")
     files, mutants, chunks = [], [], {}
@@ -127,7 +140,7 @@ def next_run_id(root: Path) -> str:
 
 
 def cmd_list(args) -> int:
-    config = load_config(Path(args.config))
+    config = load_config(Path(args.config), args.group, args.context)
     out = Path(args.out) if args.out else config.dir / ".dribblespec-mutation"
     run_id = next_run_id(out)
     plan, chunks = build_plan(config, run_id)
@@ -151,11 +164,21 @@ def main(argv: list[str] | None = None) -> int:
     p_list = sub.add_parser("list", help="list mutants and write the plan and patch chunks")
     p_list.add_argument("--config", required=True, help="path to the mutation config JSON")
     p_list.add_argument("--out", help="work directory (default: .dribblespec-mutation/ next to the config)")
+    p_list.add_argument("--group", default="default")
+    p_list.add_argument("--context", choices=CONTEXTS)
     p_list.set_defaults(func=cmd_list)
     from .run import cmd_resume, cmd_run
+    from .tests import cmd_tests
+    p_tests = sub.add_parser("tests", help="run a mutation group selection without instrumentation")
+    p_tests.add_argument("--config", required=True)
+    p_tests.add_argument("--group", default="default")
+    p_tests.add_argument("--context", choices=CONTEXTS)
+    p_tests.set_defaults(func=cmd_tests)
 
     p_run = sub.add_parser("run", help="run the mutants in the game and print the summary")
     p_run.add_argument("--config", required=True, help="path to the mutation config JSON")
+    p_run.add_argument("--group", default="default")
+    p_run.add_argument("--context", choices=CONTEXTS)
     p_run.set_defaults(func=cmd_run)
     p_resume = sub.add_parser("resume", help="continue a stopped run and print the summary")
     p_resume.add_argument("run_id", help="the run id that the stopped run printed")
