@@ -28,7 +28,7 @@
 ---@field toHaveBeenCalledTimes fun(count: integer)
 ---@field toHaveBeenCalledWith fun(...)
 ---@field toBeUuid fun()
----@field toContain fun()
+---@field toContain fun(needle: any) Substring for a string, element for an array
 ---@field toBeEntity fun()
 ---@field toHaveComponent fun(componentName: string)
 
@@ -48,8 +48,13 @@
 ---@field character fun(alias: string, overrides?: table): string Retrieves or spawns a character fixture and returns its GUID
 ---@field state DribbleSpecFixtureStateApi State manipulation/snapshotting methods
 
+---@class DribbleSpecTestSandbox
+---@field TrackRestore fun(self: DribbleSpecTestSandbox, restoreFn: function) Runs restoreFn when the test or suite ends
+---@field RestoreAll fun(self: DribbleSpecTestSandbox): integer Runs every tracked restore now and returns how many ran
+
 ---@class DribbleSpecTestContext
 ---@field meta DribbleSpecTestContextMeta Metadata about the currently executing test/suite
+---@field sandbox DribbleSpecTestSandbox Restores tracked state after the test or suite
 ---@field expect fun(actual: any): DribbleSpecExpectation Creates an expectation for the given value
 ---@field mockFn fun(impl?: function): table Creates a new mock function
 ---@field spyOn fun(target: table, methodName: string): table Replaces a method on a target object with a spy
@@ -58,19 +63,19 @@
 ---@field requireClient fun() Skips the test if it is not running in the client context
 ---@field requireServer fun() Skips the test if it is not running in the server context
 ---@field nextTick fun() Advances the engine tick queue
----@field waitUntil fun(predicate: fun():boolean, opts: {timeoutTicks: integer}) Waits until the predicate returns true or timeout is reached
+---@field waitUntil fun(predicate: (fun(): boolean), opts: {timeoutTicks: integer}) Waits until the predicate returns true or timeout is reached
 ---@field fixture DribbleSpecFixtureApi Fixture management API
 ---@field entityRef fun(source: any): table Retrieves a stable entity reference
 
 ---@class DribbleSpecTestFunction
 ---@field skip fun(name: string, optionsOrCallback: DribbleSpecTestOptions|DribbleSpecTestCallback, maybeCallback?: DribbleSpecTestCallback)
 ---@field only fun(name: string, optionsOrCallback: DribbleSpecTestOptions|DribbleSpecTestCallback, maybeCallback?: DribbleSpecTestCallback)
----@operator call(string, DribbleSpecTestOptions|DribbleSpecTestCallback, DribbleSpecTestCallback?): nil
+---@overload fun(name: string, optionsOrCallback: DribbleSpecTestOptions|DribbleSpecTestCallback, maybeCallback?: DribbleSpecTestCallback)
 
 ---@class DribbleSpecDescribeFunction
 ---@field skip fun(name: string, optionsOrCallback: DribbleSpecTestOptions|function, maybeCallback?: function)
 ---@field only fun(name: string, optionsOrCallback: DribbleSpecTestOptions|function, maybeCallback?: function)
----@operator call(string, DribbleSpecTestOptions|function, function?): nil
+---@overload fun(name: string, optionsOrCallback: DribbleSpecTestOptions|function, maybeCallback?: function)
 
 ---@class DribbleSpecGlobals
 ---@field describe DribbleSpecDescribeFunction Defines a test suite
