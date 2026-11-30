@@ -94,6 +94,8 @@ Use DribbleSpec console command:
 - context: `!dribbles --context server`
 - fail fast: `!dribbles --fail-fast`
 
+A run that selects no tests in its context fails with a warning. Each run covers one context, so run client-only tests from the client.
+
 If you set `commandAlias` in `RegisterTestGlobals`, use that alias to run only your mod-owned tests:
 
 - run only this mod: `!mytests`

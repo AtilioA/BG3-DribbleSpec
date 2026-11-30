@@ -17,6 +17,28 @@ local function stripQuotes(value)
     return value
 end
 
+--- BG3SE splits console commands on whitespace, so a quoted value can arrive as several tokens.
+---@param args any[]
+---@param index integer
+---@return string value
+---@return integer lastIndex
+local function readValue(args, index)
+    local value = tostring(args[index] or "")
+    local quote = string.match(value, "^[\"']")
+    if not quote or (#value >= 2 and string.sub(value, -1) == quote) then
+        return stripQuotes(value), index
+    end
+    local joined = value
+    for last = index + 1, #args do
+        joined = joined .. " " .. tostring(args[last])
+        if string.sub(joined, -1) == quote then
+            return stripQuotes(joined), last
+        end
+    end
+    -- An unterminated quote keeps its single token, so later options still apply.
+    return value, index
+end
+
 local VALID_CONTEXTS = {
     any = true,
     client = true,
@@ -167,20 +189,17 @@ function Options.ParseArgs(args)
         elseif token == "--no-quiet" then
             options.noQuiet = true
         elseif token == "--name" then
-            options.namePattern = stripQuotes(tostring(args[i + 1] or ""))
-            i = i + 1
+            options.namePattern, i = readValue(args, i + 1)
         elseif token == "--tag" then
-            local tag = stripQuotes(tostring(args[i + 1] or ""))
+            local tag
+            tag, i = readValue(args, i + 1)
             if tag ~= "" then
                 table.insert(options.tags, tag)
             end
-            i = i + 1
         elseif token == "--context" then
-            options.context = string.lower(stripQuotes(tostring(args[i + 1] or "any")))
-            i = i + 1
+            options.context, i = readValue(args, i + 1)
         elseif token == "--mod-uuid" then
-            options.ownerModuleUUID = stripQuotes(tostring(args[i + 1] or ""))
-            i = i + 1
+            options.ownerModuleUUID, i = readValue(args, i + 1)
         else
             table.insert(options.unknownArgs, token)
         end

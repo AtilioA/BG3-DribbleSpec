@@ -105,9 +105,8 @@ DribbleSpec.describe("DribbleSpec Phase8 P8.2 RegisterTestGlobals", { tags = { "
                 end,
             })
 
-            local run = exports.RunMine({ verbose = true })
+            exports.RunMine({ verbose = true })
 
-            Assertions.Equals(run.status, "passed", "run status")
             Assertions.Equals(receivedOptions.ownerModuleUUID, "mod-owner-before-run", "hook owner")
             Assertions.Equals(receivedOptions.verbose, true, "hook run options")
             Assertions.Equals(phases[1], "before", "beforeRun phase")

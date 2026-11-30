@@ -107,7 +107,8 @@ local function printTopicHelp(printLine, topic)
         printLine("Topic: name")
         printLine("  Syntax: --name <pattern>")
         printLine("  Matches test fullName by case-insensitive plain substring.")
-        printLine("  Example: dribbles --name vendor")
+        printLine("  Quote a pattern with spaces. A run that selects no tests fails.")
+        printLine("  Example: dribbles --name \"vendor stock\"")
         return true
     end
 

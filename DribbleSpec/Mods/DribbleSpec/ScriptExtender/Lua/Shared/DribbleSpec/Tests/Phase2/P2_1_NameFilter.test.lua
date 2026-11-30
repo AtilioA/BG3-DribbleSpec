@@ -38,4 +38,40 @@ DribbleSpec.describe("DribbleSpec Phase2 P2.1 name filtering", { tags = { "unit"
         Assertions.Equals(#suite.tests, 1, "selected tests count")
         Assertions.Equals(suite.tests[1].fullName, "Alpha Suite Second Needle", "selected fullName")
     end)
+
+    DribbleSpec.test("fails the run with a message when no test is selected", function()
+        local run = RunnerHarness.Run(function(dsl)
+            dsl.describe("Alpha Suite", function()
+                dsl.test("First Case", function() end)
+            end)
+        end, {
+            namePattern = "no such test",
+        })
+
+        Assertions.Equals(run.status, "failed", "run status")
+        Assertions.Equals(run.summary.total, 0, "total count")
+        Assertions.Equals(#run.warnings, 1, "warning count")
+        Assertions.Contains(run.warnings[1], "No tests selected", "warning text")
+    end)
+
+    DribbleSpec.test("rejoins a quoted name that the console split on spaces", function()
+        local options = DribbleSpec._internal.parseOptions({ "mcm_d", "--name", '"LeftPane', "mod", 'menu"', "--fail-fast" })
+
+        Assertions.Equals(options.namePattern, "LeftPane mod menu", "name pattern")
+        Assertions.Equals(options.failFast, true, "option after the quoted value")
+    end)
+
+    DribbleSpec.test("rejoins a quoted tag and keeps a single-token quoted value", function()
+        local options = DribbleSpec._internal.parseOptions({ "d", "--tag", "'slow", "path'", "--name", '"one"' })
+
+        Assertions.Equals(options.tags[1], "slow path", "tag")
+        Assertions.Equals(options.namePattern, "one", "name pattern")
+    end)
+
+    DribbleSpec.test("keeps later options after an unterminated quote", function()
+        local options = DribbleSpec._internal.parseOptions({ "d", "--name", '"foo', "--fail-fast" })
+
+        Assertions.Equals(options.namePattern, '"foo', "name pattern")
+        Assertions.Equals(options.failFast, true, "option after the unterminated quote")
+    end)
 end)

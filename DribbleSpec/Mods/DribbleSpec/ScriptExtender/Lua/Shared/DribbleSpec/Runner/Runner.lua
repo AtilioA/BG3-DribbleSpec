@@ -560,7 +560,12 @@ function Runner.Run(params)
         end
     end
 
-    return ResultModel.Finalize(run, nowMs())
+    ResultModel.Finalize(run, nowMs())
+    if run.summary.total == 0 then
+        run.status = "failed"
+        ResultModel.AddWarning(run, "No tests selected; check --name, --tag, --context, and --mod-uuid, and that your test files load in this context.")
+    end
+    return run
 end
 
 return Runner

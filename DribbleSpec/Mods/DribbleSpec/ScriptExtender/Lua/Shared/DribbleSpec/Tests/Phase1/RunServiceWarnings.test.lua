@@ -24,10 +24,10 @@ DribbleSpec.describe("DribbleSpec RunService warnings", { tags = { "unit", "phas
         local service = createRunServiceWithRegistry(registry)
 
         local run = service.Run({})
-        Assertions.Equals(run.status, "passed", "run status")
+        Assertions.Equals(run.status, "failed", "run status")
         Assertions.Equals(run.summary.total, 0, "summary total")
-        Assertions.Equals(#run.warnings, 1, "warning count")
-        Assertions.Contains(run.warnings[1], "No tests registered", "warning text")
+        Assertions.Equals(#run.warnings, 2, "warning count")
+        Assertions.Contains(run.warnings[2], "No tests registered", "warning text")
     end)
 
     DribbleSpec.test("does not add empty-registry warning when suites exist", function()
