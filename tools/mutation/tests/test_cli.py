@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -100,13 +101,14 @@ def test_list_fails_without_mod_table(tmp_path, capsys):
 def test_list_on_mcm_validators_includes_spike_mutants(tmp_path, capsys, lua):
     assert main(["list", "--config", str(MCM_CONFIG), "--group", "validators", "--out", str(tmp_path)]) == 0
     out = capsys.readouterr().out
-    for line in [
-        "Shared/Helpers/Validators/SliderIntValidator.lua:16 RelationalBoundary >= -> >",
-        "Shared/Helpers/Validators/SliderIntValidator.lua:16 RelationalBoundary <= -> <",
-        "Shared/Helpers/Validators/FloatUtils.lua:17 RelationalBoundary < -> <=",
-        "Shared/Helpers/Validators/FloatUtils.lua:20 RelationalBoundary > -> >=",
+    # Match by file and mutation, not line number, so edits to MCM do not break the test.
+    for file, mutation in [
+        ("SliderIntValidator.lua", "RelationalBoundary >= -> >"),
+        ("SliderIntValidator.lua", "RelationalBoundary <= -> <"),
+        ("FloatUtils.lua", "RelationalBoundary < -> <="),
+        ("FloatUtils.lua", "RelationalBoundary > -> >="),
     ]:
-        assert line + "\n" in out
+        assert re.search(rf"^Shared/Helpers/Validators/{re.escape(file)}:\d+ {re.escape(mutation)}$", out, re.M)
     (run_dir,) = (tmp_path / "DribbleSpecMutation").iterdir()
     plan = json.loads((run_dir / "plan.json").read_text())
     assert plan["modTable"] == "BG3MCM"
@@ -122,7 +124,7 @@ def test_list_on_mcm_validators_includes_spike_mutants(tmp_path, capsys, lua):
         expected = instrument(source.encode(), first_id=first_id, ignore_calls=ignore_calls).mutants
         assert [(m["id"], m["line"]) for m in plan["mutants"] if m["file"] == f["index"]] == \
             [(m.id, m.line) for m in expected], f["path"]
-    assert "Shared/Helpers/Validators/ColorValidator.lua: 0 of 18 ignored\n" in out
+    assert re.search(r"^Shared/Helpers/Validators/ColorValidator\.lua: 0 of \d+ ignored$", out, re.M)
     _check_color_validator(plan, lua_root, run_dir)
 
 
