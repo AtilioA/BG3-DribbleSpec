@@ -1,6 +1,10 @@
 local DribbleSpec = _G.DribbleSpec or Ext.Require("Shared/DribbleSpec/init.lua")
 local Assertions = Ext.Require("Shared/DribbleSpec/Tests/Support/Assertions.lua")
 
+local ASYNC_SUITE_NAME = "p8.2 consumer async suite"
+---@type string[]
+local asyncCleanupPhases = {}
+
 DribbleSpec.describe("DribbleSpec Phase8 P8.2 RegisterTestGlobals", { tags = { "unit", "phase8", "consumer" } },
     function()
         DribbleSpec.test("framework RegisterTestGlobals entrypoints are available", function()
@@ -91,31 +95,40 @@ DribbleSpec.describe("DribbleSpec Phase8 P8.2 RegisterTestGlobals", { tags = { "
             Assertions.Equals(run.options.ownerModuleUUID, "mod-owner-2", "run owner option")
         end)
 
-        DribbleSpec.test("beforeRun cleanup runs after the last test of a run that waits", function()
-            local phases = {}
+        DribbleSpec.test("beforeRun cleanup runs after the last test of a run that waits", function(ctx)
+            -- consumerRunHooks keeps the first beforeRun per owner, so the closures read this file-level table.
+            asyncCleanupPhases = {}
             local exports = RegisterTestGlobals({
                 ownerModuleUUID = "mod-owner-async-cleanup",
                 beforeRun = function()
                     return function()
-                        table.insert(phases, "cleanup")
+                        table.insert(asyncCleanupPhases, "cleanup")
                     end
                 end,
             })
-            -- The suite name lacks "DribbleSpec", so self-test runs by namePattern do not select it.
-            exports.describe("p8.2 consumer async suite", function()
-                exports.test("waits", function(ctx)
-                    ctx.nextTick()
-                    table.insert(phases, "test end")
+            exports.describe(ASYNC_SUITE_NAME, function()
+                exports.test("waits", function(inner)
+                    inner.nextTick()
+                    table.insert(asyncCleanupPhases, "test end")
                 end)
+            end)
+            -- Remove the suite so later runs in this session do not select it.
+            ctx.sandbox:TrackRestore(function()
+                local roots = DribbleSpec.GetRegistry()._rootSuites
+                for i = #roots, 1, -1 do
+                    if roots[i].name == ASYNC_SUITE_NAME then
+                        table.remove(roots, i)
+                    end
+                end
             end)
 
             exports.RunMine({
                 onComplete = function()
-                    table.insert(phases, "onComplete")
+                    table.insert(asyncCleanupPhases, "onComplete")
                 end,
             })
 
-            Assertions.Equals(table.concat(phases, ","), "test end,cleanup,onComplete", "phase order")
+            Assertions.Equals(table.concat(asyncCleanupPhases, ","), "test end,cleanup,onComplete", "phase order")
         end)
 
         DribbleSpec.test("a throwing beforeRun cleanup still delivers onComplete", function()
