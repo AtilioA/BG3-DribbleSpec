@@ -75,6 +75,7 @@ local function createContext(suite, test, runContext, options)
         skip = SkipSignal.Throw,
         nextTick = runtimeHelpers.nextTick,
         waitUntil = runtimeHelpers.waitUntil,
+        waitForEvent = runtimeHelpers.waitForEvent,
         fixture = fixtureManager:BuildApi(),
         entityRef = function(source)
             return EntityRef.Create(source)

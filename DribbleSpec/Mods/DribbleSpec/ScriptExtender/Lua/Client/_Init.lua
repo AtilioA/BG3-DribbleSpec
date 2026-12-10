@@ -8,3 +8,4 @@
 --     local versionNumber = table.concat(MODVERSION, ".")
 --     DSPrint(0, "DribbleSpec (client) version " .. versionNumber .. " loaded")
 -- end
+Ext.Require("Client/DribbleSpec/WaitForEvent.test.lua")

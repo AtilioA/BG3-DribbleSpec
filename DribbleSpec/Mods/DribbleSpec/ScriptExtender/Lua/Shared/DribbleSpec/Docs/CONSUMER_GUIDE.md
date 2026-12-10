@@ -9,7 +9,7 @@
 - Jest-like test DSL (`describe`, `test`, hooks)
 - Assertions (`expect`, core + entity matchers)
 - Doubles (`mockFn`, `spyOn`, `stub`, via test `ctx`)
-- Runtime helpers (`requireClient`, `requireServer`, `nextTick`, `waitUntil`)
+- Runtime helpers (`requireClient`, `requireServer`, `nextTick`, `waitUntil`, `waitForEvent`)
 - Fixture pipeline (preplaced first, spawn fallback)
 - Entity helpers (`entityRef`)
 - (Some advanced features in development)
@@ -144,10 +144,35 @@ D.test("moves the item to the camp chest", function(ctx)
 end)
 ```
 
+`ctx.waitForEvent(name, { arity, match, timeoutTicks })` waits on the server for an Osiris event and returns its arguments:
+
+```lua
+D.test("adds a potion to the host", function(ctx)
+    local host = Osi.GetHostCharacter()
+    Ext.OnNextTick(function()
+        Osi.TemplateAddTo(POTION_TEMPLATE, host, 1, 0)
+    end)
+    local item, holder = ctx.waitForEvent("AddedTo", {
+        arity = 3,
+        timeoutTicks = 30,
+        match = function(_, inventoryHolder)
+            return inventoryHolder == host
+        end,
+    })
+end)
+```
+
+- `arity` is required: it is the event's argument count, as `Ext.Osiris.RegisterListener` needs it.
+- Only events that fire after the call count. Start the engine action after the wait starts (for example, from `Ext.OnNextTick`) when the event can fire in the same frame.
+- `match` (optional) receives the event arguments; only an event it accepts ends the wait. A `match` that throws fails the test.
+- The test resumes on the next tick, so every other listener of the event (the mod under test, other mods) has run before you assert. Osiris does not order listeners of the same event.
+- DribbleSpec removes its listener when the wait ends: on success, timeout, a throwing `match`, or a test failure.
+- On the client, `ctx.waitForEvent` raises an error, because `Ext.Osiris` exists only on the server.
+
 Rules:
 
 - Bound every wait in ticks. Do not wait for a fixed time.
-- Call waits only from a test body or hook. DribbleSpec runs each run in one coroutine; a wait from an engine callback (an Osiris listener, a tick subscription) or from another coroutine raises an error.
+- Call waits only from a test body, a hook, or a teardown function. DribbleSpec runs each run in one coroutine; a wait from an engine callback (an Osiris listener, a tick subscription) or from another coroutine raises an error.
 - A run whose tests never wait ends in the same call. A run that waits returns a result with `status = "pending"` and ends on a later tick. Read the final summary from the console output, or pass `onComplete = function(run) ... end` to `Run`/`RunMine`.
 - The `beforeRun` cleanup runs after the last test.
 - Only one run can be active. A run started while another run waits is refused.

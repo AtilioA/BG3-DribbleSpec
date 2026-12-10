@@ -52,6 +52,11 @@
 ---@field TrackRestore fun(self: DribbleSpecTestSandbox, restoreFn: function) Per-test teardown: runs restoreFn after afterEach on pass, failure, and skip, last registered first; a throwing restoreFn fails a passing test
 ---@field RestoreAll fun(self: DribbleSpecTestSandbox): string[] Runs every tracked restore now and returns the errors of those that threw
 
+---@class DribbleSpecWaitForEventOptions
+---@field arity integer Required: the event's argument count, as Ext.Osiris.RegisterListener needs it
+---@field timeoutTicks integer Fails the test after this many ticks without a matching event
+---@field match? fun(...): boolean Receives the event arguments; only events it accepts end the wait
+
 ---@class DribbleSpecTestContext
 ---@field meta DribbleSpecTestContextMeta Metadata about the currently executing test/suite
 ---@field sandbox DribbleSpecTestSandbox Restores tracked state after the test or suite
@@ -64,6 +69,7 @@
 ---@field requireServer fun() Skips the test if it is not running in the server context
 ---@field nextTick fun() Returns after one real game tick; call only from a test body or hook
 ---@field waitUntil fun(predicate: (fun(): boolean), opts: {timeoutTicks: integer}): (boolean, integer) Checks predicate once per real tick; returns true and the elapsed ticks, or fails the test after timeoutTicks
+---@field waitForEvent fun(name: string, opts: DribbleSpecWaitForEventOptions): ... Server only: waits for the first matching Osiris event after the call and returns its arguments; resumes on the next tick, after every other listener of the event ran
 ---@field fixture DribbleSpecFixtureApi Fixture management API
 ---@field entityRef fun(source: any): table Retrieves a stable entity reference
 

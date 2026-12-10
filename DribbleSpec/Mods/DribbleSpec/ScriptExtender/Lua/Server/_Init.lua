@@ -6,3 +6,4 @@ function RequireFiles(path, files)
         Ext.Require(string.format("%s%s.lua", path, file))
     end
 end
+Ext.Require("Server/DribbleSpec/WaitForEvent.test.lua")

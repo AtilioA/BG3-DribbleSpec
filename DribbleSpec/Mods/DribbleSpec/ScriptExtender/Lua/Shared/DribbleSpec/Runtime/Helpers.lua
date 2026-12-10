@@ -69,6 +69,75 @@ function Helpers.Create(params)
         error(string.format("ctx.waitUntil timed out after %d ticks", timeoutTicks), 2)
     end
 
+    ---@param value any
+    ---@return boolean
+    local function isPositiveInteger(value)
+        return type(value) == "number" and value >= 1 and value == math.floor(value)
+    end
+
+    --- Waits for the first Osiris event `name` after the call that `opts.match` accepts and returns its arguments.
+    --- The listener only records; the test resumes on the next tick, after every other listener of the event ran.
+    ---@param name string
+    ---@param opts { arity: integer, timeoutTicks: integer, match: (fun(...): boolean)|nil }
+    ---@return any ...
+    local function waitForEvent(name, opts)
+        if type(name) ~= "string" or name == "" then
+            error("ctx.waitForEvent(name, opts) expects name to be an Osiris event name", 2)
+        end
+        if type(opts) ~= "table" or not isPositiveInteger(opts.arity) then
+            error("ctx.waitForEvent(name, opts) requires opts.arity, the event's argument count", 2)
+        end
+        if not isPositiveInteger(opts.timeoutTicks) then
+            error("ctx.waitForEvent(name, opts) requires opts.timeoutTicks as positive integer", 2)
+        end
+        if opts.match ~= nil and type(opts.match) ~= "function" then
+            error("ctx.waitForEvent(name, opts) expects opts.match to be a function", 2)
+        end
+        if Ext.IsServer() ~= true then
+            error("ctx.waitForEvent is server only: Ext.Osiris does not exist on the client", 2)
+        end
+
+        local received, matchError
+        local listenerId = Ext.Osiris.RegisterListener(name, opts.arity, "after", function(...)
+            if received ~= nil or matchError ~= nil then
+                return
+            end
+            if opts.match ~= nil then
+                -- A consumer match error; the wait fails with it on the next tick.
+                local ok, accepted = pcall(opts.match, ...)
+                if not ok then
+                    matchError = accepted
+                    return
+                end
+                if not accepted then
+                    return
+                end
+            end
+            received = table.pack(...)
+        end)
+
+        -- Timeout, match, or wait errors; the listener is removed before the error is raised again.
+        local ok, err = pcall(function()
+            for _ = 1, opts.timeoutTicks do
+                nextTick()
+                if matchError ~= nil then
+                    error(string.format("ctx.waitForEvent(%s) match failed: %s", name, tostring(matchError)), 0)
+                end
+                if received ~= nil then
+                    return
+                end
+            end
+            error(string.format("ctx.waitForEvent timed out after %d ticks waiting for Osiris event %s",
+                opts.timeoutTicks, name), 0)
+        end)
+        Ext.Osiris.UnregisterListener(listenerId)
+        if not ok then
+            error(err, 0)
+        end
+
+        return table.unpack(received, 1, received.n)
+    end
+
     return {
         requireClient = function()
             if context ~= "client" then
@@ -82,6 +151,7 @@ function Helpers.Create(params)
         end,
         nextTick = nextTick,
         waitUntil = waitUntil,
+        waitForEvent = waitForEvent,
     }
 end
 
