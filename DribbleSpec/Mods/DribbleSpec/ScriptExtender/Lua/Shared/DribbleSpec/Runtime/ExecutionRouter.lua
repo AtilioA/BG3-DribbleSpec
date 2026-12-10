@@ -29,8 +29,17 @@ function ExecutionRouter.Run(options, deps)
     end
 
     -- The run renders on completion, which is after this call when tests wait for game ticks.
-    options.onComplete = deps.renderRun
-    local runResult = deps.runLocal(options)
+    local runOptions = {}
+    for key, value in pairs(options) do
+        runOptions[key] = value
+    end
+    runOptions.onComplete = function(run)
+        deps.renderRun(run)
+        if type(options.onComplete) == "function" then
+            options.onComplete(run)
+        end
+    end
+    local runResult = deps.runLocal(runOptions)
     if runResult.status == "pending" then
         deps.printLine("[DribbleSpec] Tests are waiting for game ticks; the summary prints when the last test ends.")
     end

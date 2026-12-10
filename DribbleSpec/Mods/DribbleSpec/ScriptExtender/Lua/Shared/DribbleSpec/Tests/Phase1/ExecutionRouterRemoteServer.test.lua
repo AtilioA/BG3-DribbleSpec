@@ -84,4 +84,37 @@ DribbleSpec.describe("DribbleSpec ExecutionRouter server targeting", { tags = { 
         Assertions.Equals(#rendered, 1, "render count")
         Assertions.Equals(result.done, true, "local run result")
     end)
+
+    DribbleSpec.test("chains the caller's onComplete without changing the caller's options", function()
+        local events = {}
+        local callerOnComplete = function()
+            table.insert(events, "caller")
+        end
+        local options = { context = "any", onComplete = callerOnComplete }
+
+        ExecutionRouter.Run(options, {
+            isClient = function()
+                return false
+            end,
+            requestServerRun = function(_, _)
+            end,
+            runLocal = function(runOptions)
+                runOptions.onComplete({})
+                return {}
+            end,
+            renderRun = function(_)
+                table.insert(events, "render")
+            end,
+            buildPendingRun = function()
+                return {}
+            end,
+            printLine = function(_)
+            end,
+            printWarning = function(_)
+            end,
+        })
+
+        Assertions.Equals(table.concat(events, ","), "render,caller", "completion order")
+        Assertions.Equals(options.onComplete, callerOnComplete, "caller options unchanged")
+    end)
 end)
