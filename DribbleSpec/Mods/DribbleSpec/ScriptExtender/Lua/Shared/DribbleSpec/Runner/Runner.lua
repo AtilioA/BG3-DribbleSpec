@@ -417,7 +417,11 @@ function Runner.Run(params)
             local suiteContext = createContext(suite, nil, run.context, options)
             local beforeAllAssertions = options.verbose == true and {} or nil
             local okBeforeAll, beforeAllError = runHooks(suite.hooks.beforeAll, suiteContext, "beforeAll", beforeAllAssertions)
-            suiteContext.sandbox:RestoreAll()
+            local beforeAllRestoreErrors = suiteContext.sandbox:RestoreAll()
+            if okBeforeAll and #beforeAllRestoreErrors > 0 then
+                okBeforeAll = false
+                beforeAllError = createErrorRecord("sandbox restore failed: " .. beforeAllRestoreErrors[1], beforeAllRestoreErrors[1])
+            end
             if not okBeforeAll then
                 if type(beforeAllError) == "table" and beforeAllError.skipped == true then
                     setupFailureSkipReason = beforeAllError.skipReason or "Skipped by runtime helper"
@@ -558,7 +562,11 @@ function Runner.Run(params)
             local suiteContext = createContext(suite, nil, run.context, options)
             local afterAllAssertions = options.verbose == true and {} or nil
             local okAfterAll, afterAllError = runHooks(suite.hooks.afterAll, suiteContext, "afterAll", afterAllAssertions)
-            suiteContext.sandbox:RestoreAll()
+            local afterAllRestoreErrors = suiteContext.sandbox:RestoreAll()
+            if okAfterAll and #afterAllRestoreErrors > 0 then
+                okAfterAll = false
+                afterAllError = createErrorRecord("sandbox restore failed: " .. afterAllRestoreErrors[1], afterAllRestoreErrors[1])
+            end
             if not okAfterAll then
                 if type(afterAllError) ~= "table" or afterAllError.skipped ~= true then
                     local hookResult = newTestResult(nowMs, {
