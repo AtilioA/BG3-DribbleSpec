@@ -60,9 +60,8 @@ end
 
 ---@param clock (fun(): number)|nil
 ---@param extra (fun(registry: DribbleSpecRegistry))|nil adds root suites outside the "Fixture " filter
----@param run (fun(options: table): table)|nil replaces the synchronous runner
 ---@return MutationAgent
-local function createAgent(clock, extra, run)
+local function createAgent(clock, extra)
     local registry = Registry.Create()
     registry:BeginSuite("Fixture", OWNED)
     registry:BeginSuite("IsAtLeast")
@@ -105,7 +104,7 @@ local function createAgent(clock, extra, run)
     return Agent.Create({
         registry = registry,
         clock = clock,
-        run = run or function(options)
+        run = function(options)
             return Runner.Run({ registry = registry, options = Options.Normalize(options), clock = { NowMs = function() return 0 end } })
         end,
     })
@@ -175,14 +174,17 @@ DribbleSpec.describe("DribbleSpec Mutation agent", { tags = { "mutation" } }, fu
         Assertions.Equals(#lines[1].hits, 0, "hits")
     end)
 
-    DribbleSpec.test("a run that waits for game ticks is refused with a clear message", function()
-        agent = createAgent(nil, nil, function()
-            return { status = "pending", suites = {} }
+    DribbleSpec.test("a test that waits for game ticks fails the dry run at once with a clear message", function()
+        agent = createAgent(nil, function(registry)
+            registry:BeginSuite("Extra", OWNED)
+            registry:AddTest("waits", {}, function(ctx)
+                ctx.nextTick()
+            end)
+            registry:EndSuite()
         end)
         writePlan(FIXTURE_HASH)
         agent.Prepare(RUN_ID)
-        Assertions.Contains(agent.DryRun(RUN_ID, { ABOVE }), "wait for game ticks", "DryRun")
-        Assertions.Contains(agent.Checkpoint(RUN_ID, { { set = 1, tests = { ABOVE } } }), "wait for game ticks", "Checkpoint")
+        Assertions.Contains(agent.DryRun(RUN_ID, { "Extra waits" }), "cannot wait for game ticks", "DryRun")
     end)
 
     DribbleSpec.test("DryRun raises for a selected test that did not run", function()
@@ -339,7 +341,7 @@ DribbleSpec.describe("DribbleSpec Mutation agent", { tags = { "mutation" } }, fu
         end)
         writePlan(FIXTURE_HASH)
         agent.Prepare(RUN_ID)
-        Assertions.Equals(agent.DryRun(RUN_ID, { "Extra fails" }), "error: test failed in dry run: Extra fails", "DryRun")
+        Assertions.Equals(agent.DryRun(RUN_ID, { "Extra fails" }), "error: test failed in dry run: Extra fails: no", "DryRun")
     end)
 
     DribbleSpec.test("a failing beforeAll aborts DryRun naming the hook and the selected test", function()
@@ -352,7 +354,7 @@ DribbleSpec.describe("DribbleSpec Mutation agent", { tags = { "mutation" } }, fu
         writePlan(FIXTURE_HASH)
         agent.Prepare(RUN_ID)
         Assertions.Equals(agent.DryRun(RUN_ID, { "Extra after hook" }),
-            "error: test failed in dry run: Extra [hook] beforeAll (selected: Extra after hook)", "DryRun")
+            "error: test failed in dry run: Extra [hook] beforeAll (selected: Extra after hook): no", "DryRun")
     end)
 
     DribbleSpec.test("Checkpoint runs each set together with no active mutant and lists failing tests", function()

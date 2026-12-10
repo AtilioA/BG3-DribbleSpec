@@ -99,6 +99,7 @@
 
 ---@class DribbleSpecRunOptions: table
 ---@field onComplete? fun(run: table) Receives the final result; called after the last test, also when the run waits for game ticks
+---@field disallowWait? string Internal: a reason; a wait in this run fails the test at once, so the run never returns "pending"
 ---@field testIds? string[] Internal: runs only tests whose full name matches exactly (ANDed with other filters); `{}` selects none; ignores `.only` focus
 
 ---@class DribbleSpecRegisterOptions

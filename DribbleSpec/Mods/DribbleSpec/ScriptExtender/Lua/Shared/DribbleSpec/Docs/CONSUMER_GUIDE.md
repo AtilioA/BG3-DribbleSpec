@@ -176,8 +176,7 @@ Rules:
 - A run whose tests never wait ends in the same call. A run that waits returns a result with `status = "pending"` and ends on a later tick. Read the final summary from the console output, or pass `onComplete = function(run) ... end` to `Run`/`RunMine`.
 - The `beforeRun` cleanup runs after the last test.
 - Only one run can be active. A run started while another run waits is refused.
-- A server run started from the client (`--context server`) cannot wait; such a run fails with a warning. Run these tests from the server console.
-- Mutation runs refuse tests that wait.
+- A server run started from the client (`--context server`), a mutation run, and a coverage run cannot wait: a wait in such a run fails the test at once. Run these tests from the server console.
 
 ## Unit test example
 

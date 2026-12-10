@@ -79,7 +79,7 @@ DribbleSpec.describe("DribbleSpec ServerRunChannel unit", { tags = { "unit", "ph
         rawset(_G, "__DRIBBLESPEC_SERVER_RUN_HANDLER_REGISTERED", previousFlag)
     end)
 
-    DribbleSpec.test("fails a forwarded run whose tests wait for game ticks", function()
+    DribbleSpec.test("runs a forwarded run with waits disallowed", function()
         local capturedHandler = nil
         local previousFlag = rawget(_G, "__DRIBBLESPEC_SERVER_RUN_HANDLER_REGISTERED")
         rawset(_G, "__DRIBBLESPEC_SERVER_RUN_HANDLER_REGISTERED", nil)
@@ -91,8 +91,8 @@ DribbleSpec.describe("DribbleSpec ServerRunChannel unit", { tags = { "unit", "ph
                     return options
                 end,
             },
-            runLocal = function(_)
-                return { status = "pending", warnings = {} }
+            runLocal = function(options)
+                return { disallowWait = options.disallowWait }
             end,
             printWarning = function(_)
             end,
@@ -112,7 +112,6 @@ DribbleSpec.describe("DribbleSpec ServerRunChannel unit", { tags = { "unit", "ph
         local response = capturedHandler({ options = {} }, nil)
         rawset(_G, "__DRIBBLESPEC_SERVER_RUN_HANDLER_REGISTERED", previousFlag)
 
-        Assertions.Equals(response.runResult.status, "failed", "forwarded run status")
-        Assertions.Contains(response.runResult.warnings[1], "wait for game ticks", "forwarded run warning")
+        Assertions.Contains(response.runResult.disallowWait, "server console", "disallowWait reason")
     end)
 end)

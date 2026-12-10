@@ -92,6 +92,21 @@ DribbleSpec.describe("DribbleSpec Phase5 P5.9 async waits", { tags = { "unit", "
         Assertions.Contains(tostring(err), "test body or hook", "other coroutine error")
     end)
 
+    DribbleSpec.test("a wait in a run with disallowWait fails the test at once", function(ctx)
+        local ticks = tickCounter(ctx)
+        local start = ticks()
+        local run = RunnerHarness.Run(function(dsl)
+            dsl.describe("disallowed waits", function()
+                dsl.test("waits", function(inner)
+                    inner.nextTick()
+                end)
+            end)
+        end, { disallowWait = "p5.9 reason" })
+        Assertions.Equals(ticks() - start, 0, "no tick passed")
+        Assertions.Equals(run.status, "failed", "run status")
+        Assertions.Contains(run.suites[1].tests[1].error.message, "cannot wait for game ticks: p5.9 reason", "message")
+    end)
+
     DribbleSpec.test("a run started outside the active run is refused", function()
         local ok, err = coroutine.wrap(function()
             -- The expected run-already-active error.

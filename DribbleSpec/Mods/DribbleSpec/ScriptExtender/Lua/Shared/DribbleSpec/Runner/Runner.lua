@@ -40,10 +40,17 @@ end
 ---@return table
 local function createContext(suite, test, runContext, options)
     local sandbox = Sandbox.Create()
+    local tickDriver = yieldTick
+    -- options.disallowWait names a caller that reads the result at once; a wait then fails the test.
+    if type(options.disallowWait) == "string" then
+        tickDriver = function()
+            error("DribbleSpec: this run cannot wait for game ticks: " .. options.disallowWait, 0)
+        end
+    end
     local runtimeHelpers = RuntimeHelpers.Create({
         context = runContext,
         options = options,
-        tickDriver = yieldTick,
+        tickDriver = tickDriver,
     })
     local fixtureManager = FixtureManager.Create({
         sandbox = sandbox,
