@@ -63,6 +63,7 @@ local function runConsumerTests(options)
         local pendingCleanup = cleanup
         cleanup = nil
         if pendingCleanup ~= nil then
+            -- A consumer cleanup error fails the run completion.
             local cleanupOk, cleanupError = xpcall(pendingCleanup, debug.traceback)
             if not cleanupOk then
                 error(cleanupError, 0)
@@ -73,6 +74,7 @@ local function runConsumerTests(options)
         end
     end
 
+    -- Consumer beforeRun or runner errors; cleanup still runs before the error is raised.
     local ok, result = xpcall(function()
         cleanup = beforeRun(options)
         if cleanup ~= nil and type(cleanup) ~= "function" then
@@ -84,7 +86,11 @@ local function runConsumerTests(options)
 
     if not ok then
         if cleanup ~= nil then
-            pcall(cleanup)
+            -- The run error is reported below; a cleanup error then only gets a warning.
+            local cleanupOk, cleanupError = xpcall(cleanup, debug.traceback)
+            if not cleanupOk then
+                ConsoleIO.PrintWarning("[DribbleSpec] beforeRun cleanup failed: " .. tostring(cleanupError))
+            end
         end
         error(result, 0)
     end

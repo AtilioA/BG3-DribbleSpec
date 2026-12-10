@@ -24,6 +24,7 @@ end
 function Sandbox:RestoreAll()
     local errors = {}
     for _, restoreFn in ipairs(self._restorers) do
+        -- Any consumer restore error; it is returned so the runner fails the test.
         local ok, err = xpcall(restoreFn, debug.traceback)
         if not ok then
             table.insert(errors, err)

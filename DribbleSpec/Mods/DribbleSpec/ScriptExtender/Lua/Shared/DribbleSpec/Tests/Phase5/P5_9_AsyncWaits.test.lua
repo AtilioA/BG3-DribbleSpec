@@ -72,6 +72,7 @@ DribbleSpec.describe("DribbleSpec Phase5 P5.9 async waits", { tags = { "unit", "
     DribbleSpec.test("a wait from an engine callback raises a clear error", function(ctx)
         local callbackError
         Ext.OnNextTick(function()
+            -- The expected wait-outside-the-run error.
             local ok, err = pcall(ctx.nextTick)
             callbackError = tostring(err)
             if ok then
@@ -84,6 +85,7 @@ DribbleSpec.describe("DribbleSpec Phase5 P5.9 async waits", { tags = { "unit", "
         Assertions.Contains(callbackError, "test body or hook", "engine callback error")
 
         local ok, err = coroutine.wrap(function()
+            -- The expected wait-outside-the-run error.
             return pcall(ctx.nextTick)
         end)()
         Assertions.Equals(ok, false, "other coroutine refused")
@@ -92,6 +94,7 @@ DribbleSpec.describe("DribbleSpec Phase5 P5.9 async waits", { tags = { "unit", "
 
     DribbleSpec.test("a run started outside the active run is refused", function()
         local ok, err = coroutine.wrap(function()
+            -- The expected run-already-active error.
             return pcall(RunnerHarness.Run, function() end)
         end)()
         Assertions.Equals(ok, false, "second run refused")
