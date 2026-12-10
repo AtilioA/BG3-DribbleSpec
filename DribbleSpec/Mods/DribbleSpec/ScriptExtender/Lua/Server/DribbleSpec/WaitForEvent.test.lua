@@ -123,6 +123,13 @@ DribbleSpec.describe("DribbleSpec Phase5 P5.10 waitForEvent (server)", { tags = 
         Assertions.Equals(throwCalls, throwCallsAfterRun, "throwing listener calls")
     end)
 
+    DribbleSpec.test("accepts events with arity 0", function(ctx)
+        -- The expected timeout: SavegameLoaded has no arguments and does not fire during the test.
+        local ok, err = pcall(ctx.waitForEvent, "SavegameLoaded", { arity = 0, timeoutTicks = 1 })
+        Assertions.Equals(ok, false, "wait times out")
+        Assertions.Contains(tostring(err), "timed out", "arity 0 accepted")
+    end)
+
     DribbleSpec.test("a missing arity raises a clear error", function(ctx)
         local err = captureError(function()
             ctx.waitForEvent("AddedTo", { timeoutTicks = 3 })

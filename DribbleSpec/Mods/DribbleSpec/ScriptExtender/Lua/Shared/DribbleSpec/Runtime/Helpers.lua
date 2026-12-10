@@ -84,7 +84,7 @@ function Helpers.Create(params)
         if type(name) ~= "string" or name == "" then
             error("ctx.waitForEvent(name, opts) expects name to be an Osiris event name", 2)
         end
-        if type(opts) ~= "table" or not isPositiveInteger(opts.arity) then
+        if type(opts) ~= "table" or type(opts.arity) ~= "number" or opts.arity < 0 or opts.arity ~= math.floor(opts.arity) then
             error("ctx.waitForEvent(name, opts) requires opts.arity, the event's argument count", 2)
         end
         if not isPositiveInteger(opts.timeoutTicks) then
@@ -98,22 +98,21 @@ function Helpers.Create(params)
         end
 
         local received, matchError
+        -- match sees every event while the listener is registered; only the first accepted one is kept.
         local listenerId = Ext.Osiris.RegisterListener(name, opts.arity, "after", function(...)
-            if received ~= nil or matchError ~= nil then
-                return
-            end
+            local accepted = true
             if opts.match ~= nil then
                 -- A consumer match error; the wait fails with it on the next tick.
-                local ok, accepted = pcall(opts.match, ...)
+                local ok, result = pcall(opts.match, ...)
                 if not ok then
-                    matchError = accepted
+                    matchError = matchError or result
                     return
                 end
-                if not accepted then
-                    return
-                end
+                accepted = result
             end
-            received = table.pack(...)
+            if accepted and received == nil then
+                received = table.pack(...)
+            end
         end)
 
         -- Timeout, match, or wait errors; the listener is removed before the error is raised again.
