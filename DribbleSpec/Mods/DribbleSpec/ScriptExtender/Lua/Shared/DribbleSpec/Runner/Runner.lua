@@ -11,6 +11,18 @@ local EntityRef = Ext.Require("Shared/DribbleSpec/Entity/EntityRef.lua")
 
 local Runner = {}
 
+--- The coroutine of the active run; waits yield it, and the runner resumes it from a next-tick callback.
+---@type thread|nil
+local activeCoroutine = nil
+
+--- Waits one real game tick by yielding the active run coroutine.
+local function yieldTick()
+    if activeCoroutine == nil or coroutine.running() ~= activeCoroutine then
+        error("DribbleSpec waits (ctx.nextTick, ctx.waitUntil, ctx.waitForEvent) must be called from a test body or hook, not from an engine callback or another coroutine", 0)
+    end
+    coroutine.yield()
+end
+
 ---@param message string
 ---@param stack string|nil
 ---@return table
@@ -31,6 +43,7 @@ local function createContext(suite, test, runContext, options)
     local runtimeHelpers = RuntimeHelpers.Create({
         context = runContext,
         options = options,
+        tickDriver = yieldTick,
     })
     local fixtureManager = FixtureManager.Create({
         sandbox = sandbox,
@@ -272,6 +285,9 @@ function Runner.DetectContext()
     return "unknown"
 end
 
+--- Runs the selected tests in one coroutine. A run whose tests never wait ends in this call.
+--- A run that waits returns a run with status "pending" and finishes on later ticks;
+--- `params.options.onComplete(run)` receives the final result in both cases.
 ---@param params table
 ---@return table
 function Runner.Run(params)
@@ -557,18 +573,71 @@ function Runner.Run(params)
         suiteResult.durationMs = math.max(0, suiteResult.finishedAtMs - suiteResult.startedAtMs)
     end
 
-    for _, suite in ipairs(snapshot.suites or {}) do
-        executeSuite(suite, {}, nil, nil)
-        if stopRequested then
-            break
+    local function executeRun()
+        for _, suite in ipairs(snapshot.suites or {}) do
+            executeSuite(suite, {}, nil, nil)
+            if stopRequested then
+                break
+            end
+        end
+
+        ResultModel.Finalize(run, nowMs())
+        if run.summary.total == 0 then
+            run.status = "failed"
+            ResultModel.AddWarning(run, "No tests selected; check --name, --tag, --context, and --mod-uuid, and that your test files load in this context.")
         end
     end
 
-    ResultModel.Finalize(run, nowMs())
-    if run.summary.total == 0 then
-        run.status = "failed"
-        ResultModel.AddWarning(run, "No tests selected; check --name, --tag, --context, and --mod-uuid, and that your test files load in this context.")
+    local onComplete = options.onComplete
+
+    -- A run started from inside the active run (a self-test) runs inline, so its waits yield the outer run.
+    if activeCoroutine ~= nil then
+        if coroutine.running() ~= activeCoroutine then
+            error("DribbleSpec: a run is already active and waiting for game ticks; start a new run after its summary prints", 2)
+        end
+        executeRun()
+        if onComplete then
+            onComplete(run)
+        end
+        return run
     end
+
+    local runCoroutine = coroutine.create(executeRun)
+    activeCoroutine = runCoroutine
+
+    --- Resumes the run until its next wait; returns true when the run has ended.
+    ---@return boolean
+    local function step()
+        local ok, err = coroutine.resume(runCoroutine)
+        if ok and coroutine.status(runCoroutine) == "suspended" then
+            return false
+        end
+
+        activeCoroutine = nil
+        if type(Expect.SetAssertionObserver) == "function" then
+            Expect.SetAssertionObserver(nil)
+        end
+        if not ok then
+            error(debug.traceback(runCoroutine, tostring(err)), 0)
+        end
+        if onComplete then
+            onComplete(run)
+        end
+        return true
+    end
+
+    if step() then
+        return run
+    end
+
+    local function resumeOnTick()
+        if not step() then
+            Ext.OnNextTick(resumeOnTick)
+        end
+    end
+    Ext.OnNextTick(resumeOnTick)
+
+    run.status = "pending"
     return run
 end
 

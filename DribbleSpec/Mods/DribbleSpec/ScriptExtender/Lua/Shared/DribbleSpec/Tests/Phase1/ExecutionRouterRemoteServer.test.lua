@@ -61,9 +61,11 @@ DribbleSpec.describe("DribbleSpec ExecutionRouter server targeting", { tags = { 
             requestServerRun = function(_, _)
                 remoteRuns = remoteRuns + 1
             end,
-            runLocal = function()
+            runLocal = function(options)
                 localRuns = localRuns + 1
-                return { done = true }
+                local run = { done = true }
+                options.onComplete(run)
+                return run
             end,
             renderRun = function(run)
                 table.insert(rendered, run)

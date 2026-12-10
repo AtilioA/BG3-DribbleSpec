@@ -157,6 +157,17 @@ function Agent.Create(deps)
     ---@type table<string, integer> steps per passed test in this agent's dry runs
     local dryRunSteps = {}
 
+    --- Runs tests synchronously; a pending result is never read as a verdict.
+    ---@param options table
+    ---@return table
+    local function runSync(options)
+        local result = deps.run(options)
+        if result.status == "pending" then
+            error("selected tests wait for game ticks; mutation runs support only tests that do not wait", 0)
+        end
+        return result
+    end
+
     local function runOptions(testIds)
         return { ownerModuleUUID = owner, testIds = testIds }
     end
@@ -252,7 +263,7 @@ function Agent.Create(deps)
                 for _, id in ipairs(testIds) do
                     Runtime.hits, Runtime.steps = {}, 0
                     local started = clock()
-                    local run = deps.run(runOptions({ id }))
+                    local run = runSync(runOptions({ id }))
                     local result, failed
                     eachResult(run.suites, function(test)
                         if test.fullName == id then result = test end
@@ -303,7 +314,7 @@ function Agent.Create(deps)
             Runtime.a = 0
             for _, set in ipairs(sets) do
                 local started = clock()
-                local run = deps.run(runOptions(set.tests))
+                local run = runSync(runOptions(set.tests))
                 local failed, passed = {}, 0
                 eachResult(run.suites, function(test)
                     if test.status == "passed" then
@@ -342,7 +353,7 @@ function Agent.Create(deps)
             Runtime.stepLimit = math.max(MIN_STEP_LIMIT, STEP_LIMIT_FACTOR * covered)
             Runtime.clock, Runtime.deadlineMs = clock, started + WALL_CLOCK_MS
             Runtime.a = mutantId
-            local ok, run = xpcall(deps.run, function(e) return tostring(e) end, runOptions(testIds))
+            local ok, run = xpcall(runSync, function(e) return tostring(e) end, runOptions(testIds))
             Runtime.a = 0
             local limitHit = Runtime.limitHit
             Runtime.steps, Runtime.limitHit = 0, nil

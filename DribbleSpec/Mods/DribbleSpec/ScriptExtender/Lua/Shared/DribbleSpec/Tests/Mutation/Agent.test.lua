@@ -60,8 +60,9 @@ end
 
 ---@param clock (fun(): number)|nil
 ---@param extra (fun(registry: DribbleSpecRegistry))|nil adds root suites outside the "Fixture " filter
+---@param run (fun(options: table): table)|nil replaces the synchronous runner
 ---@return MutationAgent
-local function createAgent(clock, extra)
+local function createAgent(clock, extra, run)
     local registry = Registry.Create()
     registry:BeginSuite("Fixture", OWNED)
     registry:BeginSuite("IsAtLeast")
@@ -104,7 +105,7 @@ local function createAgent(clock, extra)
     return Agent.Create({
         registry = registry,
         clock = clock,
-        run = function(options)
+        run = run or function(options)
             return Runner.Run({ registry = registry, options = Options.Normalize(options), clock = { NowMs = function() return 0 end } })
         end,
     })
@@ -172,6 +173,16 @@ DribbleSpec.describe("DribbleSpec Mutation agent", { tags = { "mutation" } }, fu
         Assertions.Equals(lines[1].status, "skipped", "status")
         Assertions.Equals(lines[1].skipReason, "always", "skipReason")
         Assertions.Equals(#lines[1].hits, 0, "hits")
+    end)
+
+    DribbleSpec.test("a run that waits for game ticks is refused with a clear message", function()
+        agent = createAgent(nil, nil, function()
+            return { status = "pending", suites = {} }
+        end)
+        writePlan(FIXTURE_HASH)
+        agent.Prepare(RUN_ID)
+        Assertions.Contains(agent.DryRun(RUN_ID, { ABOVE }), "wait for game ticks", "DryRun")
+        Assertions.Contains(agent.Checkpoint(RUN_ID, { { set = 1, tests = { ABOVE } } }), "wait for game ticks", "Checkpoint")
     end)
 
     DribbleSpec.test("DryRun raises for a selected test that did not run", function()

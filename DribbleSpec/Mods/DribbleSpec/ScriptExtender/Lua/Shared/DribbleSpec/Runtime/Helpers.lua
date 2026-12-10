@@ -5,7 +5,7 @@ local Helpers = {}
 ---@class DribbleSpecRuntimeHelpersParams
 ---@field context string|nil
 ---@field options table|nil
----@field tickDriver function|nil
+---@field tickDriver function|nil Waits one tick; the runner passes one that yields the test coroutine
 
 ---@param runContext string
 ---@param options table|nil
@@ -25,58 +25,19 @@ local function resolveContext(runContext, options)
     return "unknown"
 end
 
----@return function|nil
-local function resolveOnNextTick()
-    return Ext.OnNextTick
-end
-
----@return function|nil
-local function resolveWaitFor()
-    return Ext.Timer.WaitFor
-end
-
 ---@param params DribbleSpecRuntimeHelpersParams|nil
 ---@return table
 function Helpers.Create(params)
     local resolvedParams = params or {}
     local context = resolveContext(resolvedParams.context, resolvedParams.options)
-    local virtualTicks = 0
-    local tickDriver = type(resolvedParams.tickDriver) == "function" and resolvedParams.tickDriver or nil
+    local tickDriver = resolvedParams.tickDriver
 
-    local function tryScheduleEngineTick()
-        local onNextTick = resolveOnNextTick()
-        if onNextTick then
-            local scheduled = pcall(onNextTick, function() end)
-            if scheduled then
-                return true
-            end
-        end
-
-        local waitFor = resolveWaitFor()
-        if waitFor then
-            local scheduled = pcall(waitFor, 0, function() end)
-            if scheduled then
-                return true
-            end
-        end
-
-        return false
-    end
-
+    --- Returns after one real game tick; the runner's tick driver yields the test coroutine.
     local function nextTick()
-        if tickDriver then
-            local ok, advanced = pcall(tickDriver)
-            if ok and advanced == true then
-                return
-            end
+        if type(tickDriver) ~= "function" then
+            error("ctx.nextTick is only available in a test body or hook of a DribbleSpec run", 2)
         end
-
-        if tryScheduleEngineTick() then
-            virtualTicks = virtualTicks + 1
-            return
-        end
-
-        virtualTicks = virtualTicks + 1
+        tickDriver()
     end
 
     ---@param predicate function

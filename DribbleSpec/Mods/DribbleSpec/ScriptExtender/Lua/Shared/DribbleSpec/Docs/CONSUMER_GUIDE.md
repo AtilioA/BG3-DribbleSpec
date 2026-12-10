@@ -128,6 +128,32 @@ end)
 
 `ctx.requireClient()` and `ctx.requireServer()` are shorthand skips for context guards.
 
+## Waiting for the game
+
+Test bodies, `beforeEach`, `afterEach`, and teardown functions can wait for real game ticks:
+
+- `ctx.nextTick()` returns after one game tick.
+- `ctx.waitUntil(predicate, { timeoutTicks = n })` checks `predicate` once per tick. It returns `true` and the elapsed ticks. If `predicate` is still false after `n` ticks, the test fails and the message names the bound.
+
+```lua
+D.test("moves the item to the camp chest", function(ctx)
+    Osi.ToInventory(item, campChest)
+    ctx.waitUntil(function()
+        return Osi.GetInventoryOwner(item) == campChest
+    end, { timeoutTicks = 30 })
+end)
+```
+
+Rules:
+
+- Bound every wait in ticks. Do not wait for a fixed time.
+- Call waits only from a test body or hook. DribbleSpec runs each run in one coroutine; a wait from an engine callback (an Osiris listener, a tick subscription) or from another coroutine raises an error.
+- A run whose tests never wait ends in the same call. A run that waits returns a result with `status = "pending"` and ends on a later tick. Read the final summary from the console output, or pass `onComplete = function(run) ... end` to `Run`/`RunMine`.
+- The `beforeRun` cleanup runs after the last test.
+- Only one run can be active. A run started while another run waits is refused.
+- A server run started from the client (`--context server`) cannot wait; such a run fails with a warning. Run these tests from the server console.
+- Mutation runs refuse tests that wait.
+
 ## Unit test example
 
 ```lua

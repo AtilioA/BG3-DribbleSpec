@@ -44,8 +44,9 @@ local runService = RunService.Create({
 ---@type table<string, fun(options: table): (fun())|nil>
 local consumerRunHooks = {}
 
+--- Runs tests; a consumer `beforeRun` cleanup runs when the run completes, after its last test.
 ---@param options DribbleSpecRunOptions
----@return table
+---@return table run result, with status "pending" while tests wait for game ticks
 local function runConsumerTests(options)
     options = Options.Normalize(options or {})
     local beforeRun = consumerRunHooks[options.ownerModuleUUID]
@@ -54,24 +55,38 @@ local function runConsumerTests(options)
     end
 
     local cleanup
+    local runOptions = {}
+    for key, value in pairs(options) do
+        runOptions[key] = value
+    end
+    runOptions.onComplete = function(run)
+        local pendingCleanup = cleanup
+        cleanup = nil
+        if pendingCleanup ~= nil then
+            local cleanupOk, cleanupError = xpcall(pendingCleanup, debug.traceback)
+            if not cleanupOk then
+                error(cleanupError, 0)
+            end
+        end
+        if type(options.onComplete) == "function" then
+            options.onComplete(run)
+        end
+    end
+
     local ok, result = xpcall(function()
         cleanup = beforeRun(options)
         if cleanup ~= nil and type(cleanup) ~= "function" then
+            cleanup = nil
             error("RegisterTestGlobals beforeRun must return a cleanup function or nil")
         end
-        return runService.Run(options)
+        return runService.Run(runOptions)
     end, debug.traceback)
 
-    local cleanupOk, cleanupError = true, nil
-    if cleanup ~= nil then
-        cleanupOk, cleanupError = xpcall(cleanup, debug.traceback)
-    end
-
     if not ok then
+        if cleanup ~= nil then
+            pcall(cleanup)
+        end
         error(result, 0)
-    end
-    if not cleanupOk then
-        error(cleanupError, 0)
     end
 
     return result

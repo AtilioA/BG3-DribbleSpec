@@ -74,6 +74,12 @@ function ServerRunChannel.Create(deps, channelName)
             remoteOptions.context = "server"
 
             local runResult = deps.runLocal(remoteOptions)
+            -- The reply is sent now, so a run that waits for game ticks cannot report its result here.
+            if runResult.status == "pending" then
+                runResult.status = "failed"
+                table.insert(runResult.warnings,
+                    "Selected tests wait for game ticks; a server run forwarded from the client cannot wait. Run them from the server console.")
+            end
             return {
                 runResult = runResult,
             }

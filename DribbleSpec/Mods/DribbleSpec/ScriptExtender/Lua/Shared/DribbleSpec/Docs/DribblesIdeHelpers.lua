@@ -62,8 +62,8 @@
 ---@field skip fun(reason?: string) Throws a SkipSignal to bypass the rest of the current test
 ---@field requireClient fun() Skips the test if it is not running in the client context
 ---@field requireServer fun() Skips the test if it is not running in the server context
----@field nextTick fun() Advances the engine tick queue
----@field waitUntil fun(predicate: (fun(): boolean), opts: {timeoutTicks: integer}) Waits until the predicate returns true or timeout is reached
+---@field nextTick fun() Returns after one real game tick; call only from a test body or hook
+---@field waitUntil fun(predicate: (fun(): boolean), opts: {timeoutTicks: integer}): (boolean, integer) Checks predicate once per real tick; returns true and the elapsed ticks, or fails the test after timeoutTicks
 ---@field fixture DribbleSpecFixtureApi Fixture management API
 ---@field entityRef fun(source: any): table Retrieves a stable entity reference
 
@@ -88,17 +88,18 @@
 ---@field expect fun(actual: any): DribbleSpecExpectation Creates an expectation for the given value
 ---@field entityRef fun(source: any): table Retrieves a stable entity reference
 ---@field skip fun(reason?: string) Throws a SkipSignal to bypass execution
----@field RunMine fun(options?: DribbleSpecRunOptions): table Runs tests filtered to the registered owner module
+---@field RunMine fun(options?: DribbleSpecRunOptions): table Runs tests filtered to the registered owner module; the result has status "pending" while tests wait for game ticks
 ---@field RegisterTestGlobals fun(options?: DribbleSpecRegisterOptions): DribbleSpecGlobals Returns the DribbleSpec API symbols
 
 ---@class DribbleSpecRunOptions: table
+---@field onComplete? fun(run: table) Receives the final result; called after the last test, also when the run waits for game ticks
 ---@field testIds? string[] Internal: runs only tests whose full name matches exactly (ANDed with other filters); `{}` selects none; ignores `.only` focus
 
 ---@class DribbleSpecRegisterOptions
 ---@field ownerModuleUUID? string Defaults to current `ModuleUUID` when available; set explicitly when using `commandAlias`
 ---@field globalTags? string[] Appended to every `describe/test` metadata tags array
 ---@field commandAlias? string Optional extra console command that runs this mod's tests only; requires explicit `ownerModuleUUID`
----@field beforeRun? fun(options: table): (fun())|nil Called before a consumer run; the returned cleanup function is always called afterward
+---@field beforeRun? fun(options: table): (fun())|nil Called before a consumer run; the returned cleanup function is always called after the last test
 
 ---@param options? DribbleSpecRegisterOptions
 ---@return DribbleSpecGlobals

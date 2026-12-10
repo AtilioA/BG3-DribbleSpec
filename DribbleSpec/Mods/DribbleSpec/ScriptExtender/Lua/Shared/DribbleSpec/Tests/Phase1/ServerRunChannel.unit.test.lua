@@ -78,4 +78,41 @@ DribbleSpec.describe("DribbleSpec ServerRunChannel unit", { tags = { "unit", "ph
 
         rawset(_G, "__DRIBBLESPEC_SERVER_RUN_HANDLER_REGISTERED", previousFlag)
     end)
+
+    DribbleSpec.test("fails a forwarded run whose tests wait for game ticks", function()
+        local capturedHandler = nil
+        local previousFlag = rawget(_G, "__DRIBBLESPEC_SERVER_RUN_HANDLER_REGISTERED")
+        rawset(_G, "__DRIBBLESPEC_SERVER_RUN_HANDLER_REGISTERED", nil)
+
+        local channel = ServerRunChannel.Create({
+            moduleUUID = ModuleUUID,
+            options = {
+                Normalize = function(options)
+                    return options
+                end,
+            },
+            runLocal = function(_)
+                return { status = "pending", warnings = {} }
+            end,
+            printWarning = function(_)
+            end,
+            isServer = function()
+                return true
+            end,
+            createChannel = function(_, _)
+                return {
+                    SetRequestHandler = function(_, handler)
+                        capturedHandler = handler
+                    end,
+                }
+            end,
+        }, "DribbleSpec_RunServer_Pending")
+
+        channel.RegisterServerRunHandler()
+        local response = capturedHandler({ options = {} }, nil)
+        rawset(_G, "__DRIBBLESPEC_SERVER_RUN_HANDLER_REGISTERED", previousFlag)
+
+        Assertions.Equals(response.runResult.status, "failed", "forwarded run status")
+        Assertions.Contains(response.runResult.warnings[1], "wait for game ticks", "forwarded run warning")
+    end)
 end)
