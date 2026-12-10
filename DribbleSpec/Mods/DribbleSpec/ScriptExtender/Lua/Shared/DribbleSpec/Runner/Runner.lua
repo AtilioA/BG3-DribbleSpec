@@ -626,7 +626,15 @@ function Runner.Run(params)
             Expect.SetAssertionObserver(nil)
         end
         if not ok then
-            error(debug.traceback(runCoroutine, tostring(err)), 0)
+            -- A runner error still completes the run, so onComplete callers (cleanup, rendering) run.
+            local trace = debug.traceback(runCoroutine, tostring(err))
+            ResultModel.Finalize(run, nowMs())
+            run.status = "failed"
+            ResultModel.AddWarning(run, "Run aborted by an internal error: " .. trace)
+            if onComplete then
+                onComplete(run)
+            end
+            error(trace, 0)
         end
         if onComplete then
             onComplete(run)

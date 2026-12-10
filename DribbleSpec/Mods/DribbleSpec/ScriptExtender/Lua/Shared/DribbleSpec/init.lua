@@ -62,15 +62,20 @@ local function runConsumerTests(options)
     runOptions.onComplete = function(run)
         local pendingCleanup = cleanup
         cleanup = nil
+        local cleanupOk, cleanupError = true, nil
         if pendingCleanup ~= nil then
-            -- A consumer cleanup error fails the run completion.
-            local cleanupOk, cleanupError = xpcall(pendingCleanup, debug.traceback)
+            -- A consumer cleanup error; it is reported in the run and raised after onComplete.
+            cleanupOk, cleanupError = xpcall(pendingCleanup, debug.traceback)
             if not cleanupOk then
-                error(cleanupError, 0)
+                run.status = "failed"
+                ResultModel.AddWarning(run, "beforeRun cleanup failed: " .. tostring(cleanupError))
             end
         end
         if type(options.onComplete) == "function" then
             options.onComplete(run)
+        end
+        if not cleanupOk then
+            error(cleanupError, 0)
         end
     end
 

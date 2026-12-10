@@ -91,6 +91,57 @@ DribbleSpec.describe("DribbleSpec Phase8 P8.2 RegisterTestGlobals", { tags = { "
             Assertions.Equals(run.options.ownerModuleUUID, "mod-owner-2", "run owner option")
         end)
 
+        DribbleSpec.test("beforeRun cleanup runs after the last test of a run that waits", function()
+            local phases = {}
+            local exports = RegisterTestGlobals({
+                ownerModuleUUID = "mod-owner-async-cleanup",
+                beforeRun = function()
+                    return function()
+                        table.insert(phases, "cleanup")
+                    end
+                end,
+            })
+            -- The suite name lacks "DribbleSpec", so self-test runs by namePattern do not select it.
+            exports.describe("p8.2 consumer async suite", function()
+                exports.test("waits", function(ctx)
+                    ctx.nextTick()
+                    table.insert(phases, "test end")
+                end)
+            end)
+
+            exports.RunMine({
+                onComplete = function()
+                    table.insert(phases, "onComplete")
+                end,
+            })
+
+            Assertions.Equals(table.concat(phases, ","), "test end,cleanup,onComplete", "phase order")
+        end)
+
+        DribbleSpec.test("a throwing beforeRun cleanup still delivers onComplete", function()
+            local completed = nil
+            local exports = RegisterTestGlobals({
+                ownerModuleUUID = "mod-owner-throwing-cleanup",
+                beforeRun = function()
+                    return function()
+                        error("p8.2 cleanup boom")
+                    end
+                end,
+            })
+
+            -- The expected cleanup error, raised after onComplete.
+            local ok, err = pcall(exports.RunMine, {
+                onComplete = function(run)
+                    completed = run
+                end,
+            })
+
+            Assertions.Equals(ok, false, "cleanup error raised")
+            Assertions.Contains(tostring(err), "p8.2 cleanup boom", "cleanup error")
+            Assertions.Equals(type(completed), "table", "onComplete called")
+            Assertions.Contains(completed.warnings[#completed.warnings], "p8.2 cleanup boom", "cleanup warning")
+        end)
+
         DribbleSpec.test("RegisterTestGlobals runs beforeRun cleanup around RunMine", function()
             local phases = {}
             local receivedOptions = nil
