@@ -123,6 +123,30 @@ DribbleSpec.describe("DribbleSpec Phase5 P5.10 waitForEvent (server)", { tags = 
         Assertions.Equals(throwCalls, throwCallsAfterRun, "throwing listener calls")
     end)
 
+    DribbleSpec.test("a match that throws after an accepted event does not fail the wait", function(ctx)
+        local host = Osi.GetHostCharacter()
+        Ext.OnNextTick(function()
+            Osi.TemplateAddTo(POTION_TEMPLATE, host, 1, 0)
+            Osi.TemplateAddTo(POTION_TEMPLATE, host, 1, 0)
+        end)
+        ctx.sandbox:TrackRestore(function()
+            Osi.TemplateRemoveFrom(POTION_TEMPLATE, host, 2)
+        end)
+        local calls = 0
+        local item = ctx.waitForEvent("AddedTo", {
+            arity = 3,
+            timeoutTicks = 30,
+            match = function()
+                calls = calls + 1
+                if calls > 1 then
+                    error("p5.10 late match boom")
+                end
+                return true
+            end,
+        })
+        Assertions.Equals(type(item), "string", "first accepted event returned")
+    end)
+
     DribbleSpec.test("accepts events with arity 0", function(ctx)
         -- The expected timeout: SavegameLoaded has no arguments and does not fire during the test.
         local ok, err = pcall(ctx.waitForEvent, "SavegameLoaded", { arity = 0, timeoutTicks = 1 })

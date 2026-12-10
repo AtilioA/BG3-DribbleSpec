@@ -105,7 +105,10 @@ function Helpers.Create(params)
                 -- A consumer match error; the wait fails with it on the next tick.
                 local ok, result = pcall(opts.match, ...)
                 if not ok then
-                    matchError = matchError or result
+                    -- Only a match error before the first accepted event fails the wait.
+                    if received == nil then
+                        matchError = matchError or result
+                    end
                     return
                 end
                 accepted = result
