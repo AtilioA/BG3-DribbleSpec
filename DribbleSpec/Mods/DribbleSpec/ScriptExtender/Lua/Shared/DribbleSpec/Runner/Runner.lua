@@ -494,7 +494,11 @@ function Runner.Run(params)
                         end
                     end
 
-                    testContext.sandbox:RestoreAll()
+                    local restoreErrors = testContext.sandbox:RestoreAll()
+                    if #restoreErrors > 0 and testStatus == "passed" then
+                        testStatus = "failed"
+                        testError = createErrorRecord("sandbox restore failed: " .. restoreErrors[1], restoreErrors[1])
+                    end
 
                     local testFinish = nowMs()
                     local result = {

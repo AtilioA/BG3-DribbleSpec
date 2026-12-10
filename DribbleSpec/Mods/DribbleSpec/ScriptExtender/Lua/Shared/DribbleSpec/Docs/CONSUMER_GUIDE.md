@@ -228,6 +228,26 @@ D.describe("Fixture usage", { tags = { "runtime", "entity" } }, function()
 end)
 ```
 
+## Per-test teardown
+
+`ctx.sandbox:TrackRestore(fn)` registers a teardown function for the current test. DribbleSpec runs it after `afterEach`, whether the test passed, failed, or was skipped. Teardown functions run last registered first, so teardown reverses setup.
+
+A teardown function that throws fails a passing test, with the same rules as `afterEach`. The other teardown functions still run.
+
+Example: set an MCM option for one test and restore the player's value:
+
+```lua
+D.test("sends books when the option is on", function(ctx)
+    local previous = MCM.Get("send_books")
+    MCM.Set("send_books", true)
+    ctx.sandbox:TrackRestore(function()
+        MCM.Set("send_books", previous)
+    end)
+
+    -- ...
+end)
+```
+
 ## Extending DribbleSpec for mod-specific needs
 
 Use runner options to plug custom fixture behavior:

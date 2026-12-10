@@ -49,8 +49,8 @@
 ---@field state DribbleSpecFixtureStateApi State manipulation/snapshotting methods
 
 ---@class DribbleSpecTestSandbox
----@field TrackRestore fun(self: DribbleSpecTestSandbox, restoreFn: function) Runs restoreFn when the test or suite ends
----@field RestoreAll fun(self: DribbleSpecTestSandbox): integer Runs every tracked restore now and returns how many ran
+---@field TrackRestore fun(self: DribbleSpecTestSandbox, restoreFn: function) Per-test teardown: runs restoreFn after afterEach on pass, failure, and skip, last registered first; a throwing restoreFn fails a passing test
+---@field RestoreAll fun(self: DribbleSpecTestSandbox): string[] Runs every tracked restore now and returns the errors of those that threw
 
 ---@class DribbleSpecTestContext
 ---@field meta DribbleSpecTestContextMeta Metadata about the currently executing test/suite
