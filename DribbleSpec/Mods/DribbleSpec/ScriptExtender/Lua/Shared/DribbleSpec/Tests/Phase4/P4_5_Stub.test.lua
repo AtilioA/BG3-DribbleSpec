@@ -5,9 +5,7 @@ local Assertions = Ext.Require("Shared/DribbleSpec/Tests/Support/Assertions.lua"
 ---@return string|nil
 local function captureError(fn)
     local ok, err = xpcall(fn, debug.traceback)
-    if ok then
-        return nil
-    end
+    if ok then return nil end
 
     return tostring(err)
 end
@@ -48,13 +46,16 @@ DribbleSpec.describe("DribbleSpec Phase4 P4.5 stub", { tags = { "unit", "phase4"
 
     DribbleSpec.test("ctx.stub auto-wraps _G.Osi and _G.Ext", function(ctx)
         -- Setup fake Osi/Ext globals for the context of this test
-        local originalOsi = { 
-            ApplyStatus = function() return "real status" end
+        local originalOsi = {
+            ApplyStatus = function()
+                return "real status"
+            end,
         }
+        local realOsi = _G.Osi
         _G.Osi = originalOsi
 
-        ctx.TrackRestore(function()
-            _G.Osi = nil
+        ctx.sandbox:TrackRestore(function()
+            _G.Osi = realOsi
         end)
 
         local stub = ctx.stub(_G.Osi, "ApplyStatus", function()
@@ -62,16 +63,18 @@ DribbleSpec.describe("DribbleSpec Phase4 P4.5 stub", { tags = { "unit", "phase4"
         end)
 
         -- The wrapper mechanism replaces _G.Osi with a new object that inherits from original
-        Assertions.NotEquals(_G.Osi, originalOsi, "_G.Osi should be replaced with a wrapper")
+        Assertions.Equals(_G.Osi ~= originalOsi, true, "_G.Osi should be replaced with a wrapper")
         Assertions.Equals(type(_G.Osi.ApplyStatus), "function", "ApplyStatus is present on wrapper")
-        
+
         -- Calls through _G.Osi now hit the mock
         local result = _G.Osi.ApplyStatus()
         Assertions.Equals(result, "mock status", "mock implementation took effect")
         ctx.expect(stub).toHaveBeenCalledTimes(1)
 
         -- And the wrapper resolves fallback properly
-        originalOsi.Untouched = function() return "real untouched" end
+        originalOsi.Untouched = function()
+            return "real untouched"
+        end
         Assertions.Equals(_G.Osi.Untouched(), "real untouched", "wrapper metatable inheritance")
     end)
 end)
