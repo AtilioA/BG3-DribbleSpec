@@ -81,82 +81,81 @@ function Helpers.Create(params)
         if opts.match ~= nil and type(opts.match) ~= "function" then
             error("ctx.waitForEvent(name, opts) expects opts.match to be a function", 2)
         end
-        if not Ext.IsServer() then
-            error("ctx.waitForEvent is server only: Ext.Osiris does not exist on the client", 2)
-        end
-
-        -- RegisterListener with a wrong arity only logs "Symbol not found" and never fires, so resolve it from the story.
-        local proxy = Osi[name] --[[@as { Arities: integer[] }|nil]]
-        local arities = {}
-        if proxy ~= nil then arities = proxy.Arities end
-        local arity = opts.arity
-        local known = false
-        for _, a in ipairs(arities) do
-            known = known or a == arity
-        end
-        if arity == nil then
-            if #arities ~= 1 then
+        if Ext.IsServer() then
+            -- RegisterListener with a wrong arity only logs "Symbol not found" and never fires, so resolve it from the story.
+            local proxy = Osi[name] --[[@as { Arities: integer[] }|nil]]
+            local arities = {}
+            if proxy ~= nil then arities = proxy.Arities end
+            local arity = opts.arity
+            local known = false
+            for _, a in ipairs(arities) do
+                known = known or a == arity
+            end
+            if arity == nil then
+                if #arities ~= 1 then
+                    error(
+                        string.format(
+                            "ctx.waitForEvent(%s) cannot infer arity (story arities: %s); pass opts.arity",
+                            name,
+                            table.concat(arities, ", ")
+                        ),
+                        2
+                    )
+                end
+                arity = arities[1]
+            elseif not known then
                 error(
                     string.format(
-                        "ctx.waitForEvent(%s) cannot infer arity (story arities: %s); pass opts.arity",
+                        "ctx.waitForEvent(%s) opts.arity %s is not in story arities: %s",
                         name,
+                        tostring(arity),
                         table.concat(arities, ", ")
                     ),
                     2
                 )
             end
-            arity = arities[1]
-        elseif not known then
-            error(
-                string.format(
-                    "ctx.waitForEvent(%s) opts.arity %s is not in story arities: %s",
-                    name,
-                    tostring(arity),
-                    table.concat(arities, ", ")
-                ),
-                2
-            )
+
+            local received, matchError
+            -- match sees every event while the listener is registered; only the first accepted one is kept.
+            local listenerId = Ext.Osiris.RegisterListener(name, arity, "after", function(...)
+                local accepted = true
+                if opts.match ~= nil then
+                    -- A consumer match error; the wait fails with it on the next tick.
+                    local ok, result = pcall(opts.match, ...)
+                    if not ok then
+                        -- Only a match error before the first accepted event fails the wait.
+                        if received == nil then matchError = matchError or result end
+                        return
+                    end
+                    accepted = result
+                end
+                if accepted and received == nil then received = table.pack(...) end
+            end)
+
+            -- Timeout, match, or wait errors; the listener is removed before the error is raised again.
+            local ok, err = pcall(function()
+                for _ = 1, opts.timeoutTicks do
+                    nextTick()
+                    if matchError ~= nil then
+                        error(string.format("ctx.waitForEvent(%s) match failed: %s", name, tostring(matchError)), 0)
+                    end
+                    if received ~= nil then return end
+                end
+                error(
+                    string.format(
+                        "ctx.waitForEvent timed out after %d ticks waiting for Osiris event %s",
+                        opts.timeoutTicks,
+                        name
+                    ),
+                    0
+                )
+            end)
+            Ext.Osiris.UnregisterListener(listenerId)
+            if not ok then error(err, 0) end
+
+            return table.unpack(received, 1, received.n)
         end
-
-        local received, matchError
-        -- match sees every event while the listener is registered; only the first accepted one is kept.
-        local listenerId = Ext.Osiris.RegisterListener(name, arity, "after", function(...)
-            local accepted = true
-            if opts.match ~= nil then
-                -- A consumer match error; the wait fails with it on the next tick.
-                local ok, result = pcall(opts.match, ...)
-                if not ok then
-                    -- Only a match error before the first accepted event fails the wait.
-                    if received == nil then matchError = matchError or result end
-                    return
-                end
-                accepted = result
-            end
-            if accepted and received == nil then received = table.pack(...) end
-        end)
-
-        -- Timeout, match, or wait errors; the listener is removed before the error is raised again.
-        local ok, err = pcall(function()
-            for _ = 1, opts.timeoutTicks do
-                nextTick()
-                if matchError ~= nil then
-                    error(string.format("ctx.waitForEvent(%s) match failed: %s", name, tostring(matchError)), 0)
-                end
-                if received ~= nil then return end
-            end
-            error(
-                string.format(
-                    "ctx.waitForEvent timed out after %d ticks waiting for Osiris event %s",
-                    opts.timeoutTicks,
-                    name
-                ),
-                0
-            )
-        end)
-        Ext.Osiris.UnregisterListener(listenerId)
-        if not ok then error(err, 0) end
-
-        return table.unpack(received, 1, received.n)
+        error("ctx.waitForEvent is server only: Ext.Osiris does not exist on the client", 2)
     end
 
     return {
