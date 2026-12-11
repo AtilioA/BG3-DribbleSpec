@@ -177,6 +177,17 @@ Rules:
 - Only one run can be active. A run started while another run waits is refused.
 - A server run started from the client (`--context server`), a mutation run, and a coverage run cannot wait: a wait in such a run fails the test at once. Run these tests from the server console.
 
+## E2E tests on a live save
+
+An E2E test runs against whatever save is loaded. A passing E2E test proves something only if it can go red. For each test:
+
+- **Pin every input the code path reads**, including the mod's own enable toggle and other mods' settings. Set each one with `ctx.sandbox:TrackRestore` to undo it.
+- **Require a clean slate.** Skip when the save already holds what the test creates (same item template, same flag). Teardown removes only what the test added.
+- **Require the actors.** Skip when a character the test uses is absent or not in the host's party.
+- **Make the expected value differ from the start value.** If the save's configuration makes them equal, skip with the reason.
+- **Prove red once.** Revert or disable the behavior under test and run the test: it must fail. Record the result in the commit or PR.
+- **Prefer the real trigger.** Dispatch the engine action and wait for its event. When the test calls a handler directly, say so in a comment: it skips the mod's event wrappers (enable checks, listener registration).
+
 ## Unit test example
 
 ```lua
