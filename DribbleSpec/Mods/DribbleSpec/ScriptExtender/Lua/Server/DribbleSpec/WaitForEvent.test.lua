@@ -29,17 +29,17 @@ end
 DribbleSpec.describe("DribbleSpec Phase5 P5.10 waitForEvent (server)", { tags = { "phase5", "runtime" } }, function()
     DribbleSpec.test("returns the arguments of the matching AddedTo event", function(ctx)
         addPotionNextTick(ctx)
-        local item, holder = ctx.waitForEvent("AddedTo", { arity = 3, timeoutTicks = 30 })
+        local item, holder = ctx.waitForEvent("AddedTo", { timeoutTicks = 30 })
         Assertions.Contains(Osi.GetTemplate(item), POTION_TEMPLATE, "added item template")
         Assertions.Contains(holder, string.sub(Osi.GetHostCharacter(), -36), "inventory holder")
     end)
 
     DribbleSpec.test("match filters events, and a wait ignores events from before it started", function(ctx)
         addPotionNextTick(ctx)
-        ctx.waitForEvent("AddedTo", { arity = 3, timeoutTicks = 30 })
+        ctx.waitForEvent("AddedTo", { timeoutTicks = 30 })
 
         local err = captureError(function()
-            ctx.waitForEvent("AddedTo", { arity = 3, timeoutTicks = 3 })
+            ctx.waitForEvent("AddedTo", { timeoutTicks = 3 })
         end)
         Assertions.Contains(err, "AddedTo", "timeout names the event")
         Assertions.Contains(err, "3 ticks", "timeout names the bound")
@@ -49,7 +49,6 @@ DribbleSpec.describe("DribbleSpec Phase5 P5.10 waitForEvent (server)", { tags = 
         ctx.nextTick()
         addPotionNextTick(ctx)
         ctx.waitForEvent("AddedTo", {
-            arity = 3,
             timeoutTicks = 30,
             match = function()
                 calls = calls + 1
@@ -69,7 +68,7 @@ DribbleSpec.describe("DribbleSpec Phase5 P5.10 waitForEvent (server)", { tags = 
         end)
 
         addPotionNextTick(ctx)
-        ctx.waitForEvent("AddedTo", { arity = 3, timeoutTicks = 30 })
+        ctx.waitForEvent("AddedTo", { timeoutTicks = 30 })
         Assertions.Equals(earlierRan, true, "earlier listener ran")
     end)
 
@@ -78,7 +77,6 @@ DribbleSpec.describe("DribbleSpec Phase5 P5.10 waitForEvent (server)", { tags = 
 
         addPotionNextTick(ctx)
         ctx.waitForEvent("AddedTo", {
-            arity = 3,
             timeoutTicks = 30,
             match = function()
                 successCalls = successCalls + 1
@@ -90,7 +88,6 @@ DribbleSpec.describe("DribbleSpec Phase5 P5.10 waitForEvent (server)", { tags = 
             dsl.describe("failing waits", function()
                 dsl.test("times out", function(inner)
                     inner.waitForEvent("AddedTo", {
-                        arity = 3,
                         timeoutTicks = 2,
                         match = function()
                             timeoutCalls = timeoutCalls + 1
@@ -101,7 +98,6 @@ DribbleSpec.describe("DribbleSpec Phase5 P5.10 waitForEvent (server)", { tags = 
                 dsl.test("match throws", function(inner)
                     addPotionNextTick(ctx)
                     inner.waitForEvent("AddedTo", {
-                        arity = 3,
                         timeoutTicks = 30,
                         match = function()
                             throwCalls = throwCalls + 1
@@ -116,7 +112,7 @@ DribbleSpec.describe("DribbleSpec Phase5 P5.10 waitForEvent (server)", { tags = 
 
         local throwCallsAfterRun = throwCalls
         addPotionNextTick(ctx)
-        ctx.waitForEvent("AddedTo", { arity = 3, timeoutTicks = 30 })
+        ctx.waitForEvent("AddedTo", { timeoutTicks = 30 })
         ctx.nextTick()
         Assertions.Equals(successCalls, 1, "success listener calls")
         Assertions.Equals(timeoutCalls, 0, "timeout listener calls")
@@ -134,13 +130,10 @@ DribbleSpec.describe("DribbleSpec Phase5 P5.10 waitForEvent (server)", { tags = 
         end)
         local calls = 0
         local item = ctx.waitForEvent("AddedTo", {
-            arity = 3,
             timeoutTicks = 30,
             match = function()
                 calls = calls + 1
-                if calls > 1 then
-                    error("p5.10 late match boom")
-                end
+                if calls > 1 then error("p5.10 late match boom") end
                 return true
             end,
         })
@@ -149,15 +142,22 @@ DribbleSpec.describe("DribbleSpec Phase5 P5.10 waitForEvent (server)", { tags = 
 
     DribbleSpec.test("accepts events with arity 0", function(ctx)
         -- The expected timeout: SavegameLoaded has no arguments and does not fire during the test.
-        local ok, err = pcall(ctx.waitForEvent, "SavegameLoaded", { arity = 0, timeoutTicks = 1 })
+        local ok, err = pcall(ctx.waitForEvent, "SavegameLoaded", { timeoutTicks = 1 })
         Assertions.Equals(ok, false, "wait times out")
-        Assertions.Contains(tostring(err), "timed out", "arity 0 accepted")
+        Assertions.Contains(tostring(err), "timed out", "arity 0 inferred")
     end)
 
-    DribbleSpec.test("a missing arity raises a clear error", function(ctx)
+    DribbleSpec.test("an arity the story does not have raises a clear error", function(ctx)
         local err = captureError(function()
-            ctx.waitForEvent("AddedTo", { timeoutTicks = 3 })
+            ctx.waitForEvent("AddedTo", { arity = 2, timeoutTicks = 3 })
         end)
-        Assertions.Contains(err, "arity", "missing arity message")
+        Assertions.Contains(err, "not in story arities: 3", "wrong arity message")
+    end)
+
+    DribbleSpec.test("an unknown event raises a clear error", function(ctx)
+        local err = captureError(function()
+            ctx.waitForEvent("NoSuchDribbleEvent", { timeoutTicks = 3 })
+        end)
+        Assertions.Contains(err, "cannot infer arity", "unknown event message")
     end)
 end)

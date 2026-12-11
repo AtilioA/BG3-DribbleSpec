@@ -144,7 +144,7 @@ D.test("moves the item to the camp chest", function(ctx)
 end)
 ```
 
-`ctx.waitForEvent(name, { arity, match, timeoutTicks })` waits on the server for an Osiris event and returns its arguments:
+`ctx.waitForEvent(name, { timeoutTicks, match, arity })` waits on the server for an Osiris event and returns its arguments:
 
 ```lua
 D.test("adds a potion to the host", function(ctx)
@@ -153,7 +153,6 @@ D.test("adds a potion to the host", function(ctx)
         Osi.TemplateAddTo(POTION_TEMPLATE, host, 1, 0)
     end)
     local item, holder = ctx.waitForEvent("AddedTo", {
-        arity = 3,
         timeoutTicks = 30,
         match = function(_, inventoryHolder)
             return inventoryHolder == host
@@ -162,7 +161,7 @@ D.test("adds a potion to the host", function(ctx)
 end)
 ```
 
-- `arity` is required: it is the event's argument count, as `Ext.Osiris.RegisterListener` needs it.
+- DribbleSpec reads the arity from the story (`Osi[name].Arities`). Pass `arity` only for an event with several arities; an arity the story does not have, or an unknown event, raises an error.
 - Only events that fire after the call count. Start the engine action after the wait starts (for example, from `Ext.OnNextTick`) when the event can fire in the same frame.
 - `match` (optional) receives the event arguments; only an event it accepts ends the wait. A `match` that throws fails the test.
 - The test resumes on the next tick, so every other listener of the event (the mod under test, other mods) has run before you assert. Osiris does not order listeners of the same event.

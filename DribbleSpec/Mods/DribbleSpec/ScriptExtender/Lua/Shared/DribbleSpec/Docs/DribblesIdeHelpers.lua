@@ -53,7 +53,7 @@
 ---@field RestoreAll fun(self: DribbleSpecTestSandbox): string[] Runs every tracked restore now and returns the errors of those that threw
 
 ---@class DribbleSpecWaitForEventOptions
----@field arity integer Required: the event's argument count, as Ext.Osiris.RegisterListener needs it
+---@field arity? integer Needed only for an event with several arities; otherwise read from the story
 ---@field timeoutTicks integer Fails the test after this many ticks without a matching event
 ---@field match? fun(...): boolean Receives the event arguments; only events it accepts end the wait
 
