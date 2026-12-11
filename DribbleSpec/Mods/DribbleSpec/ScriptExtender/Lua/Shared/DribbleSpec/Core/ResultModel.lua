@@ -7,7 +7,7 @@ local ResultModel = {}
 function ResultModel.NewRun(context, options, startedAtMs)
     return {
         framework = "DribbleSpec",
-        version = "0.1.0-phase0",
+        version = "0.2.0",
         status = "passed",
         context = context or "unknown",
         options = options or {},
