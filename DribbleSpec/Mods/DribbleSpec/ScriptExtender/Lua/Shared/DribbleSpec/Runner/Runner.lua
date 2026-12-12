@@ -557,6 +557,16 @@ function Runner.Run(params)
                                     end,
                                     formatValue = Format.Value,
                                     isSkipSignal = SkipSignal.Is,
+                                    withSuppressedAssertions = function(fn)
+                                        local prev = Expect.GetAssertionObserver()
+                                        Expect.SetAssertionObserver(nil)
+                                        -- Captures unexpected replay errors so the enclosing assertion observer is always restored.
+                                        local okInner, errInner = pcall(fn)
+                                        Expect.SetAssertionObserver(prev)
+                                        if not okInner then
+                                            error(errInner, 0)
+                                        end
+                                    end,
                                 })
                             else
                                 test.callback(testContext)

@@ -3,6 +3,13 @@
 local Source = {}
 
 local DISCARD_SIGNAL_MARKER = {}
+local REPLAY_REJECT_MARKER = {}
+
+local ReplayRejectMT = {
+    __tostring = function(self)
+        return self.message
+    end,
+}
 
 local CapturedErrorMT = {
     __tostring = function(self)
@@ -20,6 +27,13 @@ end
 ---@return boolean
 function Source.IsDiscardSignal(err)
     return type(err) == "table" and err._marker == DISCARD_SIGNAL_MARKER
+end
+
+--- Returns true when an error object is a replay bound-rejection signal.
+---@param err any
+---@return boolean
+function Source.IsReplayRejectSignal(err)
+    return type(err) == "table" and err._marker == REPLAY_REJECT_MARKER
 end
 
 --- Returns true when an error object already carries a captured traceback.
@@ -85,9 +99,15 @@ function ChoiceSource:Choice(maxInclusive)
     if self._replay ~= nil then
         self._replayIndex = self._replayIndex + 1
         value = self._replay[self._replayIndex]
-        if value == nil then error("Source replay exhausted before generator completed", 2) end
+        if value == nil then value = 0 end
         if type(value) ~= "number" or value < 0 or value > bound or value ~= math.floor(value) then
-            error(string.format("Source replay choice %s out of bounds [0, %d]", tostring(value), bound), 2)
+            error(
+                setmetatable({
+                    _marker = REPLAY_REJECT_MARKER,
+                    message = string.format("Source replay choice %s out of bounds [0, %d]", tostring(value), bound),
+                }, ReplayRejectMT),
+                0
+            )
         end
         value = math.tointeger(value)
     else
@@ -131,7 +151,9 @@ function ChoiceSource:WithSpan(tag, fn)
     local span = self:BeginSpan(tag)
     -- Captures errors inside the span so EndSpan runs while preserving original callback stack frames.
     local ok, result = xpcall(fn, function(err)
-        if Source.IsDiscardSignal(err) or Source.IsCapturedError(err) then return err end
+        if Source.IsDiscardSignal(err) or Source.IsReplayRejectSignal(err) or Source.IsCapturedError(err) then
+            return err
+        end
         return setmetatable({
             _capturedTraceback = true,
             message = err,

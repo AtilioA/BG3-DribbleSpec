@@ -30,6 +30,11 @@ function Expect.SetAssertionObserver(observer)
     assertionObserver = observer
 end
 
+---@return fun(event: table)|nil
+function Expect.GetAssertionObserver()
+    return assertionObserver
+end
+
 ---@param event table
 local function emitAssertion(event)
     if type(assertionObserver) ~= "function" then
