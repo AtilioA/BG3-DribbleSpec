@@ -15,6 +15,7 @@ local Expect = Ext.Require("Shared/DribbleSpec/Expect/Expect.lua")
 local EntityRef = Ext.Require("Shared/DribbleSpec/Entity/EntityRef.lua")
 local SkipSignal = Ext.Require("Shared/DribbleSpec/Runtime/SkipSignal.lua")
 local Gen = Ext.Require("Shared/DribbleSpec/Property/Gen.lua")
+local Stateful = Ext.Require("Shared/DribbleSpec/Property/Stateful.lua")
 
 ---@class DribbleSpecAPI
 ---@field _VERSION string
@@ -350,6 +351,7 @@ DribbleSpec.expect = Expect.Expect
 DribbleSpec.entityRef = EntityRef.Create
 DribbleSpec.skip = SkipSignal.Throw
 DribbleSpec.gen = Gen
+DribbleSpec.stateful = Stateful.Build
 local function registerTestGlobals(options)
     local registerOptions = normalizeRegisterOptions(options)
 

@@ -84,6 +84,12 @@ local SYMBOL_DEFINITIONS = {
             return api.gen
         end,
     },
+    {
+        name = "stateful",
+        resolver = function(api)
+            return api.stateful
+        end,
+    },
 }
 
 ---@return string[]

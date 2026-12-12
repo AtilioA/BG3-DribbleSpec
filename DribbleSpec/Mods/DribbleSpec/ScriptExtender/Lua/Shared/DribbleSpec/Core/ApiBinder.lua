@@ -1,3 +1,5 @@
+local Stateful = Ext.Require("Shared/DribbleSpec/Property/Stateful.lua")
+
 local ApiBinder = {}
 
 ---@param optionsOrCallback table|function|nil
@@ -100,6 +102,8 @@ function ApiBinder.Bind(api, registry)
             return propertyMain(name, optionsOrCallback, maybeCallback)
         end,
     })
+
+    api.stateful = Stateful.Build
 
     ---@param callback function
     function api.beforeAll(callback)
