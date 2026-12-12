@@ -2,6 +2,33 @@
 
 local Source = {}
 
+local DISCARD_SIGNAL_MARKER = {}
+
+local CapturedErrorMT = {
+    __tostring = function(self)
+        return self.traceback
+    end,
+}
+
+--- Raises an attempt-discard signal caught by the property runner.
+function Source.Discard()
+    error({ _marker = DISCARD_SIGNAL_MARKER }, 0)
+end
+
+--- Returns true when an error object is a property attempt-discard signal.
+---@param err any
+---@return boolean
+function Source.IsDiscardSignal(err)
+    return type(err) == "table" and err._marker == DISCARD_SIGNAL_MARKER
+end
+
+--- Returns true when an error object already carries a captured traceback.
+---@param err any
+---@return boolean
+function Source.IsCapturedError(err)
+    return type(err) == "table" and err._capturedTraceback == true
+end
+
 ---@class DribbleSpecChoiceSource
 ---@field private _rng table|nil
 ---@field private _replay integer[]|nil
@@ -81,6 +108,7 @@ function ChoiceSource:BeginSpan(tag)
         tag = tag,
         startIndex = #self._choices + 1,
         endIndex = #self._choices,
+        closed = false,
     }
     table.insert(self._spans, span)
     return span
@@ -89,7 +117,30 @@ end
 --- Marks the end of a nested generator span.
 ---@param span table
 function ChoiceSource:EndSpan(span)
-    if type(span) == "table" then span.endIndex = #self._choices end
+    if type(span) == "table" then
+        span.endIndex = #self._choices
+        span.closed = true
+    end
+end
+
+--- Executes fn inside a named span and guarantees the span closes on normal or exceptional exit.
+---@param tag string|nil
+---@param fn fun(): any
+---@return any
+function ChoiceSource:WithSpan(tag, fn)
+    local span = self:BeginSpan(tag)
+    -- Captures errors inside the span so EndSpan runs while preserving original callback stack frames.
+    local ok, result = xpcall(fn, function(err)
+        if Source.IsDiscardSignal(err) or Source.IsCapturedError(err) then return err end
+        return setmetatable({
+            _capturedTraceback = true,
+            message = err,
+            traceback = debug.traceback(tostring(err), 2),
+        }, CapturedErrorMT)
+    end)
+    self:EndSpan(span)
+    if not ok then error(result, 0) end
+    return result
 end
 
 --- Returns a copy of recorded choices.

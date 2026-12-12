@@ -7,12 +7,11 @@ local Gen = Ext.Require("Shared/DribbleSpec/Property/Gen.lua")
 local Property = {}
 
 local DEFAULT_RUNS = 100
-local DISCARD_SIGNAL_MARKER = {}
 
 ---@param err any
 ---@return boolean
 local function isDiscardSignal(err)
-    return type(err) == "table" and err._marker == DISCARD_SIGNAL_MARKER
+    return Source.IsDiscardSignal(err)
 end
 
 ---@param value any
@@ -140,6 +139,7 @@ function Property.Execute(params)
 
     local function errorHandler(err)
         if isDiscardSignal(err) or isSkipSignal(err) then return err end
+        if Source.IsCapturedError(err) then return err.traceback end
         return debug.traceback(tostring(err), 2)
     end
 
@@ -163,7 +163,7 @@ function Property.Execute(params)
         end
 
         attemptCtx.assume = function(condition)
-            if not condition then error({ _marker = DISCARD_SIGNAL_MARKER }, 0) end
+            if not condition then Source.Discard() end
         end
 
         -- Catches property assertion failures, discard signals, skip signals, and user errors so sandbox restores run.
