@@ -22,6 +22,8 @@ DribbleSpec.describe("DribbleSpec Phase8 P8.2 RegisterTestGlobals", { tags = { "
             Assertions.Equals(type(target.afterAll), "function", "afterAll exposed")
             Assertions.Equals(type(target.expect), "function", "expect exposed")
             Assertions.Equals(type(target.entityRef), "function", "entityRef exposed")
+            Assertions.Equals(type(target.property), "table", "property exposed")
+            Assertions.Equals(type(target.gen), "table", "gen exposed")
             Assertions.Equals(type(target.RegisterTestGlobals), "function", "RegisterTestGlobals exposed")
             Assertions.Equals(type(target.RunMine), "function", "RunMine exposed")
         end)
@@ -35,11 +37,15 @@ DribbleSpec.describe("DribbleSpec Phase8 P8.2 RegisterTestGlobals", { tags = { "
             Assertions.Equals(first == second, false, "separate export tables")
         end)
 
-        DribbleSpec.test("RegisterTestGlobals options inject owner and global tags into describe/test", function()
+        DribbleSpec.test("RegisterTestGlobals options inject owner and global tags into describe/test/property", function()
             local originalDescribe = DribbleSpec.describe
             local originalTest = DribbleSpec.test
+            local originalProperty = DribbleSpec.property
             local capturedDescribeMetadata = nil
             local capturedTestMetadata = nil
+            local capturedPropertyMetadata = nil
+            local capturedPropertySkipMetadata = nil
+            local capturedPropertyOnlyMetadata = nil
 
             local ok, err = xpcall(function()
                 DribbleSpec.describe = function(_, metadata)
@@ -59,6 +65,19 @@ DribbleSpec.describe("DribbleSpec Phase8 P8.2 RegisterTestGlobals", { tags = { "
                     end,
                 })
 
+                DribbleSpec.property = setmetatable({
+                    skip = function(_, metadata)
+                        capturedPropertySkipMetadata = metadata
+                    end,
+                    only = function(_, metadata)
+                        capturedPropertyOnlyMetadata = metadata
+                    end,
+                }, {
+                    __call = function(_, _, metadata)
+                        capturedPropertyMetadata = metadata
+                    end,
+                })
+
                 local exports = RegisterTestGlobals({
                     ownerModuleUUID = "mod-owner-1",
                     globalTags = { "consumer", "smoke" },
@@ -68,19 +87,33 @@ DribbleSpec.describe("DribbleSpec Phase8 P8.2 RegisterTestGlobals", { tags = { "
                 end)
                 exports.test("wrapped test", function()
                 end)
+                exports.property("wrapped property", function()
+                end)
+                exports.property.skip("wrapped property skip", function()
+                end)
+                exports.property.only("wrapped property only", function()
+                end)
 
                 Assertions.Equals(capturedDescribeMetadata.ownerModuleUUID, "mod-owner-1", "describe owner metadata")
                 Assertions.Equals(capturedTestMetadata.ownerModuleUUID, "mod-owner-1", "test owner metadata")
+                Assertions.Equals(capturedPropertyMetadata.ownerModuleUUID, "mod-owner-1", "property owner metadata")
+                Assertions.Equals(capturedPropertySkipMetadata.ownerModuleUUID, "mod-owner-1", "property.skip owner metadata")
+                Assertions.Equals(capturedPropertyOnlyMetadata.ownerModuleUUID, "mod-owner-1", "property.only owner metadata")
                 Assertions.Equals(type(capturedDescribeMetadata.tags), "table", "describe tags table")
                 Assertions.Equals(type(capturedTestMetadata.tags), "table", "test tags table")
                 Assertions.Equals(capturedDescribeMetadata.tags[1], "consumer", "describe first tag")
                 Assertions.Equals(capturedDescribeMetadata.tags[2], "smoke", "describe second tag")
                 Assertions.Equals(capturedTestMetadata.tags[1], "consumer", "test first tag")
                 Assertions.Equals(capturedTestMetadata.tags[2], "smoke", "test second tag")
+                Assertions.Equals(capturedPropertyMetadata.tags[1], "consumer", "property first tag")
+                Assertions.Equals(capturedPropertyMetadata.tags[2], "smoke", "property second tag")
+                Assertions.Equals(capturedPropertySkipMetadata.tags[1], "consumer", "property.skip first tag")
+                Assertions.Equals(capturedPropertyOnlyMetadata.tags[1], "consumer", "property.only first tag")
             end, debug.traceback)
 
             DribbleSpec.describe = originalDescribe
             DribbleSpec.test = originalTest
+            DribbleSpec.property = originalProperty
 
             if not ok then
                 error(err)

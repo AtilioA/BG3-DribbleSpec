@@ -10,5 +10,7 @@ DribbleSpec.describe("DribbleSpec Phase8 P8.4 consumer call path", { tags = { "u
             Assertions.Equals(type(consumerDribbles.test), "table", "test symbol exported")
             Assertions.Equals(type(consumerDribbles.beforeEach), "function", "beforeEach symbol exported")
             Assertions.Equals(type(consumerDribbles.expect), "function", "expect symbol exported")
+            Assertions.Equals(type(consumerDribbles.property), "table", "property symbol exported")
+            Assertions.Equals(type(consumerDribbles.gen), "table", "gen symbol exported")
         end)
     end)
