@@ -33,6 +33,7 @@ DribbleSpec.describe("DribbleSpec Phase8 P8.1 public symbol registry", { tags = 
                 "entityRef",
                 "property",
                 "gen",
+                "stateful",
             }) do
                 if not contains(keys, symbolName) then
                     error(string.format("missing symbol key '%s'", tostring(symbolName)))
@@ -51,5 +52,6 @@ DribbleSpec.describe("DribbleSpec Phase8 P8.1 public symbol registry", { tags = 
             Assertions.Equals(symbols.entityRef, DribbleSpec.entityRef, "entityRef symbol")
             Assertions.Equals(symbols.property, DribbleSpec.property, "property symbol")
             Assertions.Equals(symbols.gen, DribbleSpec.gen, "gen symbol")
+            Assertions.Equals(symbols.stateful, DribbleSpec.stateful, "stateful symbol")
         end)
     end)

@@ -24,6 +24,7 @@ DribbleSpec.describe("DribbleSpec Phase8 P8.2 RegisterTestGlobals", { tags = { "
             Assertions.Equals(type(target.entityRef), "function", "entityRef exposed")
             Assertions.Equals(type(target.property), "table", "property exposed")
             Assertions.Equals(type(target.gen), "table", "gen exposed")
+            Assertions.Equals(type(target.stateful), "function", "stateful exposed")
             Assertions.Equals(type(target.RegisterTestGlobals), "function", "RegisterTestGlobals exposed")
             Assertions.Equals(type(target.RunMine), "function", "RunMine exposed")
         end)
