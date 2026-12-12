@@ -14,6 +14,7 @@ local ServerRunChannel = Ext.Require("Shared/DribbleSpec/Runtime/ServerRunChanne
 local Expect = Ext.Require("Shared/DribbleSpec/Expect/Expect.lua")
 local EntityRef = Ext.Require("Shared/DribbleSpec/Entity/EntityRef.lua")
 local SkipSignal = Ext.Require("Shared/DribbleSpec/Runtime/SkipSignal.lua")
+local Gen = Ext.Require("Shared/DribbleSpec/Property/Gen.lua")
 
 ---@class DribbleSpecAPI
 ---@field _VERSION string
@@ -348,6 +349,7 @@ DribbleSpec.RunFromArgs = runFromArgs
 DribbleSpec.expect = Expect.Expect
 DribbleSpec.entityRef = EntityRef.Create
 DribbleSpec.skip = SkipSignal.Throw
+DribbleSpec.gen = Gen
 local function registerTestGlobals(options)
     local registerOptions = normalizeRegisterOptions(options)
 
@@ -374,6 +376,19 @@ local function registerTestGlobals(options)
         end,
     })
     exported.it = exported.test
+
+    exported.property = setmetatable({
+        skip = function(name, optionsOrCallback, maybeCallback)
+            return callWithRegisterMetadata(symbols.property.skip, name, optionsOrCallback, maybeCallback, registerOptions)
+        end,
+        only = function(name, optionsOrCallback, maybeCallback)
+            return callWithRegisterMetadata(symbols.property.only, name, optionsOrCallback, maybeCallback, registerOptions)
+        end,
+    }, {
+        __call = function(_, name, optionsOrCallback, maybeCallback)
+            return callWithRegisterMetadata(symbols.property, name, optionsOrCallback, maybeCallback, registerOptions)
+        end,
+    })
 
     if registerOptions.ownerModuleUUID ~= nil and
         registerOptions.beforeRun ~= nil and

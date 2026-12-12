@@ -20,15 +20,24 @@ end
 ---@param registry table
 ---@return table
 function ApiBinder.Bind(api, registry)
-    local function registerTest(name, optionsOrCallback, maybeCallback, metadataPatch)
-        local metadata, callback = resolveMetadataAndCallback(optionsOrCallback, maybeCallback, "test")
+    local function copyMetadata(metadata)
+        local copied = {}
+        for k, v in pairs(metadata) do
+            copied[k] = v
+        end
+        return copied
+    end
+
+    local function registerTest(name, optionsOrCallback, maybeCallback, metadataPatch, callsite)
+        local metadata, callback = resolveMetadataAndCallback(optionsOrCallback, maybeCallback, callsite or "test")
+        local effectiveMetadata = copyMetadata(metadata)
         if metadataPatch then
             for k, v in pairs(metadataPatch) do
-                metadata[k] = v
+                effectiveMetadata[k] = v
             end
         end
 
-        return registry:AddTest(name, metadata, callback)
+        return registry:AddTest(name, effectiveMetadata, callback)
     end
 
     ---@param name string
@@ -70,6 +79,27 @@ function ApiBinder.Bind(api, registry)
     })
 
     api.it = api.test
+
+    local function propertyMain(name, optionsOrCallback, maybeCallback)
+        return registerTest(name, optionsOrCallback, maybeCallback, { _isProperty = true }, "property")
+    end
+
+    local function propertySkip(name, optionsOrCallback, maybeCallback)
+        return registerTest(name, optionsOrCallback, maybeCallback, { _isProperty = true, skip = true }, "property.skip")
+    end
+
+    local function propertyOnly(name, optionsOrCallback, maybeCallback)
+        return registerTest(name, optionsOrCallback, maybeCallback, { _isProperty = true, only = true }, "property.only")
+    end
+
+    api.property = setmetatable({
+        skip = propertySkip,
+        only = propertyOnly,
+    }, {
+        __call = function(_, name, optionsOrCallback, maybeCallback)
+            return propertyMain(name, optionsOrCallback, maybeCallback)
+        end,
+    })
 
     ---@param callback function
     function api.beforeAll(callback)

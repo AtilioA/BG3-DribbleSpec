@@ -3,11 +3,13 @@ local Sandbox = Ext.Require("Shared/DribbleSpec/Internal/Sandbox.lua")
 local Filter = Ext.Require("Shared/DribbleSpec/Runner/Filter.lua")
 local Options = Ext.Require("Shared/DribbleSpec/Runner/Options.lua")
 local Expect = Ext.Require("Shared/DribbleSpec/Expect/Expect.lua")
+local Format = Ext.Require("Shared/DribbleSpec/Expect/Format.lua")
 local Doubles = Ext.Require("Shared/DribbleSpec/Doubles/Doubles.lua")
 local RuntimeHelpers = Ext.Require("Shared/DribbleSpec/Runtime/Helpers.lua")
 local SkipSignal = Ext.Require("Shared/DribbleSpec/Runtime/SkipSignal.lua")
 local FixtureManager = Ext.Require("Shared/DribbleSpec/Fixtures/Manager.lua")
 local EntityRef = Ext.Require("Shared/DribbleSpec/Entity/EntityRef.lua")
+local Property = Ext.Require("Shared/DribbleSpec/Property/Property.lua")
 
 local Runner = {}
 
@@ -84,6 +86,61 @@ local function createContext(suite, test, runContext, options)
         waitUntil = runtimeHelpers.waitUntil,
         waitForEvent = runtimeHelpers.waitForEvent,
         fixture = fixtureManager:BuildApi(),
+        entityRef = function(source)
+            return EntityRef.Create(source)
+        end,
+    }
+end
+
+---@param helperName string
+---@return function
+local function rejectPropertyWait(helperName)
+    return function()
+        error(
+            string.format(
+                "ctx.%s is not allowed inside D.property; use D.test for asynchronous or waiting tests",
+                helperName
+            ),
+            2
+        )
+    end
+end
+
+---@param suite table
+---@param test table
+---@param runContext string
+---@param options table
+---@return table
+local function createPropertyAttemptContext(suite, test, runContext, options)
+    local sandbox = Sandbox.Create()
+    local runtimeHelpers = RuntimeHelpers.Create({
+        context = runContext,
+        options = options,
+    })
+
+    return {
+        meta = {
+            suiteName = suite and suite.fullName or nil,
+            testName = test and test.name or nil,
+            fullName = test and test.fullName or (suite and suite.fullName or nil),
+        },
+        sandbox = sandbox,
+        expect = Expect.Expect,
+        mockFn = function(impl)
+            return Doubles.CreateMockFn(impl)
+        end,
+        spyOn = function(target, methodName)
+            return Doubles.CreateSpyOn(sandbox, target, methodName)
+        end,
+        stub = function(target, methodName, impl)
+            return Doubles.CreateStub(sandbox, target, methodName, impl)
+        end,
+        requireClient = runtimeHelpers.requireClient,
+        requireServer = runtimeHelpers.requireServer,
+        skip = SkipSignal.Throw,
+        nextTick = rejectPropertyWait("nextTick"),
+        waitUntil = rejectPropertyWait("waitUntil"),
+        waitForEvent = rejectPropertyWait("waitForEvent"),
         entityRef = function(source)
             return EntityRef.Create(source)
         end,
@@ -491,7 +548,19 @@ function Runner.Run(params)
 
                     if testStatus == "passed" then
                         local okTest, testErr = runWithAssertionObserver(function()
-                            test.callback(testContext)
+                            if test.metadata and test.metadata._isProperty == true then
+                                Property.Execute({
+                                    test = test,
+                                    options = options,
+                                    createAttemptContext = function()
+                                        return createPropertyAttemptContext(suite, test, run.context, options)
+                                    end,
+                                    formatValue = Format.Value,
+                                    isSkipSignal = SkipSignal.Is,
+                                })
+                            else
+                                test.callback(testContext)
+                            end
                         end, createAssertionCollector(assertionEvents, "test"))
                         if not okTest then
                             if SkipSignal.Is(testErr) then
