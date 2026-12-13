@@ -376,7 +376,7 @@ function Runner.Run(params)
     local registry = params.registry
     local options = params.options or {}
     local clock = params.clock
-    Options.ResolveSeed(options, clock)
+    options = Options.ResolveSeed(options, clock)
     local nowMs = (clock and clock.NowMs) and clock.NowMs or function() return 0 end
     local filter = Filter.Create(options)
 
