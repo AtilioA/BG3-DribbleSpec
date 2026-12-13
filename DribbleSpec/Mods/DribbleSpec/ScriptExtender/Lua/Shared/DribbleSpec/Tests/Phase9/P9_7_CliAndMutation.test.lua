@@ -283,6 +283,7 @@ DribbleSpec.describe(
                 context = "server",
                 seed = 123,
                 runs = 15,
+                maxShrinks = 0,
                 propertyShrink = false,
                 ownerModuleUUID = "owner-uuid-1",
                 onComplete = function() end,
@@ -293,15 +294,38 @@ DribbleSpec.describe(
 
             Assertions.Equals(sentPayload.options.seed, 123, "seed forwarded")
             Assertions.Equals(sentPayload.options.runs, 15, "runs forwarded")
+            Assertions.Equals(sentPayload.options.maxShrinks, 0, "maxShrinks=0 forwarded")
             Assertions.Equals(sentPayload.options.propertyShrink, false, "propertyShrink forwarded")
             Assertions.Equals(sentPayload.options.ownerModuleUUID, "owner-uuid-1", "owner forwarded")
             Assertions.Equals(sentPayload.options.onComplete, nil, "non-serializable onComplete stripped")
             Assertions.Equals(serverSeenOptions.context, "server", "server context enforced")
             Assertions.Equals(serverSeenOptions.seed, 123, "server received seed")
             Assertions.Equals(serverSeenOptions.runs, 15, "server received runs")
+            Assertions.Equals(serverSeenOptions.maxShrinks, 0, "server received maxShrinks=0")
             Assertions.Equals(serverSeenOptions.propertyShrink, false, "server received propertyShrink")
             Assertions.Contains(serverSeenOptions.disallowWait, "server console", "disallowWait preserved")
             Assertions.Equals(replyResult.runResult.status, "passed", "final server response returned")
+        end)
+
+        DribbleSpec.test("Options.ResolveSeed and Options.Normalize do not mutate caller options table", function()
+            local callerOpts = { seed = "random", maxShrinks = 0 }
+            local clock = {
+                NowMs = function()
+                    return 123456
+                end,
+            }
+            local first = Options.ResolveSeed(Options.Normalize(callerOpts), clock)
+            local second = Options.ResolveSeed(Options.Normalize(callerOpts), clock)
+
+            Assertions.Equals(callerOpts.seed, "random", "caller options.seed preserved")
+            Assertions.Equals(type(first.seed), "number", "first resolved to integer seed")
+            Assertions.Equals(type(second.seed), "number", "second resolved to integer seed")
+            Assertions.Equals(first.seed ~= second.seed, true, "successive random resolutions differ")
+            Assertions.Equals(first.maxShrinks, 0, "maxShrinks=0 preserved")
+            -- Expected validation error for negative maxShrinks.
+            Assertions.Equals(pcall(Options.Normalize, { maxShrinks = -1 }), false, "negative maxShrinks rejected")
+            -- Expected validation error for non-finite maxShrinks.
+            Assertions.Equals(pcall(Options.Normalize, { maxShrinks = math.huge }), false, "huge maxShrinks rejected")
         end)
 
         DribbleSpec.test("ExecutionRouter local completion renders once and invokes original onComplete", function()

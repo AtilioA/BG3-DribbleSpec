@@ -35,8 +35,10 @@ DribbleSpec.describe(
             local run = RunnerHarness.Run(function(d)
                 d.describe("shrink list", function()
                     d.property("must not contain 42", { runs = 200, seed = 19 }, function(ctx)
-                        local list =
-                            ctx.draw(DribbleSpec.gen.array(DribbleSpec.gen.int(40, 44), { min = 0, max = 10 }), "items")
+                        local list = ctx.draw(
+                            DribbleSpec.gen.array(DribbleSpec.gen.int(40, 44), { minLen = 0, maxLen = 10 }),
+                            "items"
+                        )
                         local has42 = false
                         for _, v in ipairs(list) do
                             if v == 42 then has42 = true end
@@ -255,6 +257,24 @@ DribbleSpec.describe(
             Assertions.Contains(msg, "seed=13", "seed preserved")
             Assertions.Contains(msg, "attempt=1", "original attempt preserved")
             Assertions.Contains(msg, "Replay:", "replay hint preserved")
+        end)
+
+        DribbleSpec.test("flags nondeterminism when replay fails at same site with different error message", function()
+            local calls = 0
+            local run = RunnerHarness.Run(function(d)
+                d.describe("nondeterministic message", function()
+                    d.property("same site different error", { runs = 5, seed = 13, maxShrinks = 5 }, function(ctx)
+                        ctx.draw(DribbleSpec.gen.int(1, 10), "x")
+                        calls = calls + 1
+                        error("dynamic failure #" .. tostring(calls))
+                    end)
+                end)
+            end)
+
+            Assertions.Equals(run.status, "failed", "property fails")
+            local msg = run.suites[1].tests[1].error.message
+            Assertions.Contains(msg, "nondeterminis", "nondeterminism warning present")
+            Assertions.Contains(msg, "dynamic failure #1", "original error retained")
         end)
     end
 )

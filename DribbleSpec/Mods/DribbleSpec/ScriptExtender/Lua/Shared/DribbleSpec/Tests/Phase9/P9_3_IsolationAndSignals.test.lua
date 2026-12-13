@@ -102,5 +102,22 @@ DribbleSpec.describe(
             Assertions.Contains(msg, "body boom", "original failure visible")
             Assertions.Contains(msg, "restore boom", "restore failure visible")
         end)
+
+        DribbleSpec.test("ctx.skip inside generator map/WithSpan skips property instead of failing", function()
+            local run = RunnerHarness.Run(function(d)
+                d.describe("skip inside span", function()
+                    d.property("skips cleanly", { runs = 10 }, function(ctx)
+                        local mapped = DribbleSpec.gen.int(1, 10):map(function()
+                            ctx.skip("skip inside map")
+                        end)
+                        ctx.draw(mapped, "v")
+                    end)
+                end)
+            end)
+
+            Assertions.Equals(run.status, "passed", "skipped run is not failed")
+            Assertions.Equals(run.summary.skipped, 1, "property skipped")
+            Assertions.Equals(run.summary.failed, 0, "no failures")
+        end)
     end
 )

@@ -68,7 +68,12 @@ DribbleSpec.describe("DribbleSpec Phase9 P9.1 property core", { tags = { "unit",
                         table.insert(executed, "second")
                     end)
                 end)
-            end, { failFast = true, tags = { "ff" }, name = "ff suite" })
+                d.describe("other suite", { tags = { "ff" } }, function()
+                    d.property("filtered out by namePattern", { runs = 10 }, function()
+                        table.insert(executed, "other")
+                    end)
+                end)
+            end, { failFast = true, tags = { "ff" }, namePattern = "ff suite" })
 
             Assertions.Equals(failFastRun.status, "failed", "failFast run failed")
             Assertions.Equals(failFastRun.summary.total, 1, "stopped after first failure")
@@ -93,11 +98,14 @@ DribbleSpec.describe("DribbleSpec Phase9 P9.1 property core", { tags = { "unit",
 
         RunnerHarness.Run(function(d)
             d.describe("det suite", function()
+                d.property("other", { runs = 10 }, function()
+                    error("should be filtered out by namePattern")
+                end)
                 d.property("target", { runs = 15 }, function(ctx)
                     table.insert(secondDraws, ctx.draw(DribbleSpec.gen.int(-1000, 1000), "n"))
                 end)
             end)
-        end, { name = "target" })
+        end, { namePattern = "target" })
 
         Assertions.Equals(#firstDraws, 15, "first draw count")
         Assertions.Equals(#secondDraws, 15, "second draw count")
@@ -183,5 +191,30 @@ DribbleSpec.describe("DribbleSpec Phase9 P9.1 property core", { tags = { "unit",
         Assertions.Equals(seq[1], rngB:NextU64(), "repeatable u64 #1")
         Assertions.Equals(seq[2], rngB:NextU64(), "repeatable u64 #2")
         Assertions.Equals(seq[3], rngB:NextU64(), "repeatable u64 #3")
+    end)
+
+    DribbleSpec.test("rejects non-finite and out-of-range float integers across property validators", function()
+        local Random = Ext.Require("Shared/DribbleSpec/Property/Random.lua")
+        local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
+
+        local badValues = { math.huge, -math.huge, 0 / 0, 1e20 }
+        local rng = Random.Create(1)
+        local src = Source.FromRng(rng)
+        for _, bad in ipairs(badValues) do
+            -- Expected validation error for non-finite or out-of-range float bound.
+            Assertions.Equals(pcall(rng.NextInt, rng, bad), false, "Rng:NextInt rejects " .. tostring(bad))
+            -- Expected validation error for non-finite or out-of-range float bound.
+            Assertions.Equals(pcall(src.Choice, src, bad), false, "Source:Choice rejects " .. tostring(bad))
+        end
+
+        local invalidRun = RunnerHarness.Run(function(d)
+            d.describe("non-finite property options", function()
+                d.property("huge runs", { runs = math.huge }, function() end)
+                d.property("out of range runs", { runs = 1e20 }, function() end)
+                d.property("huge maxShrinks", { maxShrinks = math.huge }, function() end)
+                d.property("out of range maxShrinks", { maxShrinks = 1e20 }, function() end)
+            end)
+        end)
+        Assertions.Equals(invalidRun.summary.failed, 4, "all four non-finite/out-of-range option properties failed")
     end)
 end)

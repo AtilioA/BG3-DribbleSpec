@@ -123,5 +123,53 @@ DribbleSpec.describe(
             -- Expected validation error for empty alphabet.
             Assertions.Equals(pcall(Gen.string, { alphabet = "" }), false, "string empty alphabet rejected")
         end)
+
+        DribbleSpec.test("Gen.int handles wide 64-bit signed bounds without overflow", function()
+            local Random = Ext.Require("Shared/DribbleSpec/Property/Random.lua")
+            local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
+            local Gen = Ext.Require("Shared/DribbleSpec/Property/Gen.lua")
+            local rng = Random.Create(77)
+            local wideGen = Gen.int(-5000000000000000000, 5000000000000000000)
+            Assertions.Equals(wideGen:draw(Source.FromChoices({ 0, 0, 0 })), 0, "wide choice 0 yields 0")
+            for _ = 1, 50 do
+                local v = wideGen:draw(Source.FromRng(rng))
+                Assertions.Equals(
+                    math.type(v) == "integer" and v >= -5000000000000000000 and v <= 5000000000000000000,
+                    true,
+                    "wide int in bounds"
+                )
+            end
+
+            local minToZeroGen = Gen.int(math.mininteger, 0)
+            Assertions.Equals(minToZeroGen:draw(Source.FromChoices({ 0, 0 })), 0, "mininteger..0 choice 0 yields 0")
+            for _ = 1, 50 do
+                local v = minToZeroGen:draw(Source.FromRng(rng))
+                Assertions.Equals(
+                    math.type(v) == "integer" and v >= math.mininteger and v <= 0,
+                    true,
+                    "min..0 in bounds"
+                )
+            end
+        end)
+
+        DribbleSpec.test("primitive generators close spans on ReplayRejectSignal", function()
+            local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
+            local Gen = Ext.Require("Shared/DribbleSpec/Property/Gen.lua")
+            local generators = {
+                Gen.int(0, 10),
+                Gen.float(0.0, 10.0),
+                Gen.string({ minLen = 0, maxLen = 5, alphabet = "ab" }),
+            }
+            for _, gen in ipairs(generators) do
+                local src = Source.FromChoices({ 999999 })
+                -- Expected ReplayRejectSignal when replay choice exceeds bound.
+                local ok, err = pcall(gen.draw, gen, src)
+                Assertions.Equals(ok, false, gen.name .. " rejected out-of-bounds replay choice")
+                Assertions.Equals(Source.IsReplayRejectSignal(err), true, gen.name .. " raised ReplayRejectSignal")
+                local spans = src:Spans()
+                Assertions.Equals(#spans, 1, gen.name .. " recorded one span")
+                Assertions.Equals(spans[1].closed, true, gen.name .. " closed span on ReplayRejectSignal")
+            end
+        end)
     end
 )

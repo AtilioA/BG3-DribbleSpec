@@ -387,7 +387,7 @@ DribbleSpec.describe(
                             return {}
                         end,
                         invariant = function(ctx)
-                            ctx.waitTicks(1)
+                            ctx.nextTick()
                         end,
                         commands = { { name = "noop", run = function() end } },
                     },
@@ -425,7 +425,59 @@ DribbleSpec.describe(
                     end)
                 end)
                 Assertions.Equals(waitRun.status, "failed", "wait rejected in " .. wp.name)
+                Assertions.Contains(
+                    waitRun.suites[1].tests[1].error.message,
+                    "D.test",
+                    "wait error points to D.test in " .. wp.name
+                )
             end
+        end)
+
+        DribbleSpec.test("rejects non-finite maxSteps and preserves command arguments in Draws", function()
+            for _, bad in ipairs({ math.huge, -math.huge, 0 / 0, 1e20 }) do
+                -- Expected validation error for non-finite/out-of-range maxSteps.
+                local ok = pcall(DribbleSpec.stateful, {
+                    maxSteps = bad,
+                    setup = function()
+                        return {}
+                    end,
+                    invariant = function() end,
+                    commands = { { name = "noop", run = function() end } },
+                })
+                Assertions.Equals(ok, false, "stateful rejects maxSteps=" .. tostring(bad))
+            end
+
+            local run = RunnerHarness.Run(function(d)
+                d.describe("stateful draws with args", function()
+                    d.property(
+                        "preserves args in Draws",
+                        { runs = 30, seed = 5, maxShrinks = 20 },
+                        d.stateful({
+                            maxSteps = 5,
+                            setup = function()
+                                return { total = 0 }
+                            end,
+                            invariant = function(ctx, state)
+                                ctx.expect(state.total <= 5).toBe(true)
+                            end,
+                            commands = {
+                                {
+                                    name = "add",
+                                    args = DribbleSpec.gen.int(6, 10),
+                                    run = function(_, state, amount)
+                                        state.total = state.total + amount
+                                    end,
+                                },
+                            },
+                        })
+                    )
+                end)
+            end)
+
+            Assertions.Equals(run.status, "failed", "stateful property failed")
+            local msg = run.suites[1].tests[1].error.message
+            Assertions.Contains(msg, 'command="add"', "Draws includes command name")
+            Assertions.Contains(msg, "args=", "Draws includes command args")
         end)
     end
 )
