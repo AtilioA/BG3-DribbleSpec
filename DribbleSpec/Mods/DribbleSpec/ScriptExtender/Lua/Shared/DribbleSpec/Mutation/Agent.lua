@@ -161,6 +161,7 @@ function Agent.Create(deps)
         return {
             ownerModuleUUID = owner,
             testIds = testIds,
+            propertyShrink = false,
             disallowWait = "mutation runs read each result at once; they support only tests that do not wait",
         }
     end

@@ -49,7 +49,7 @@ local consumerRunHooks = {}
 ---@param options DribbleSpecRunOptions
 ---@return table run result, with status "pending" while tests wait for game ticks
 local function runConsumerTests(options)
-    options = Options.Normalize(options or {})
+    options = Options.ResolveSeed(Options.Normalize(options or {}), Clock)
     local beforeRun = consumerRunHooks[options.ownerModuleUUID]
     if beforeRun == nil then
         return runService.Run(options)
@@ -126,6 +126,8 @@ local function executeRun(options)
         ConsoleIO.PrintHelp(ConsoleIO.PrintLine, normalized.helpTopic)
         return ResultModel.Finalize(ResultModel.NewRun("unknown", normalized, 0), 0)
     end
+
+    Options.ResolveSeed(normalized, Clock)
 
     return ExecutionRouter.Run(normalized, {
         isClient = function()

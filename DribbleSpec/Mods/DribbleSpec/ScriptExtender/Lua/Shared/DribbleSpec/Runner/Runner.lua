@@ -35,6 +35,21 @@ local function createErrorRecord(message, stack)
     }
 end
 
+---@param options table
+---@return table
+local function buildPublicRunOptions(options)
+    local opts = options or {}
+    local seed = 0
+    if type(opts.seed) == "number" then
+        seed = opts.seed
+    end
+    return {
+        seed = seed,
+        runs = opts.runs,
+        propertyShrink = opts.propertyShrink ~= false,
+    }
+end
+
 ---@param suite table
 ---@param test table
 ---@param runContext string
@@ -68,6 +83,7 @@ local function createContext(suite, test, runContext, options)
             testName = test and test.name or nil,
             fullName = test and test.fullName or (suite and suite.fullName or nil),
         },
+        runOptions = buildPublicRunOptions(options),
         sandbox = sandbox,
         expect = Expect.Expect,
         mockFn = function(impl)
@@ -124,6 +140,7 @@ local function createPropertyAttemptContext(suite, test, runContext, options)
             testName = test and test.name or nil,
             fullName = test and test.fullName or (suite and suite.fullName or nil),
         },
+        runOptions = buildPublicRunOptions(options),
         sandbox = sandbox,
         expect = Expect.Expect,
         mockFn = function(impl)
@@ -359,6 +376,7 @@ function Runner.Run(params)
     local registry = params.registry
     local options = params.options or {}
     local clock = params.clock
+    Options.ResolveSeed(options, clock)
     local nowMs = (clock and clock.NowMs) and clock.NowMs or function() return 0 end
     local filter = Filter.Create(options)
 
