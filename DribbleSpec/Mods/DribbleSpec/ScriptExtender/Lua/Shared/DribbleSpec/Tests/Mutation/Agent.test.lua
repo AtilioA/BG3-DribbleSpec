@@ -437,4 +437,77 @@ DribbleSpec.describe("DribbleSpec Mutation agent", { tags = { "mutation" } }, fu
             "error: deployed source differs from repo: Shared/DribbleSpec/Tests/Mutation/Fixture.lua", "Prepare")
         Assertions.Equals(MutationFixture.IsAtLeast, original, "not patched")
     end)
+
+    DribbleSpec.test("property test passes DryRun and Checkpoint, kills mutant without shrinking, and restores", function()
+        local propName = "Extra property checks IsAtLeast"
+        local recordedDraws = {}
+        local activePhase = "baseline"
+        local baselineDraws = {}
+        local mutantDraws = {}
+
+        agent = createAgent(nil, function(registry)
+            registry:BeginSuite("Extra", OWNED)
+            registry:AddTest("property checks IsAtLeast", { _isProperty = true, runs = 10 }, function(ctx)
+                local a = ctx.draw(DribbleSpec.gen.int(0, 20), "a")
+                local b = ctx.draw(DribbleSpec.gen.int(0, 20), "b")
+                local entry = tostring(a) .. ":" .. tostring(b)
+                if activePhase == "baseline" then
+                    table.insert(baselineDraws, entry)
+                elseif activePhase == "mutant" then
+                    table.insert(mutantDraws, entry)
+                end
+                table.insert(recordedDraws, entry)
+                ctx.expect(MutationFixture.IsAtLeast(a, b)).toBe(a >= b)
+            end)
+            registry:EndSuite()
+        end)
+
+        writePlan(FIXTURE_HASH)
+        Assertions.Equals(agent.Prepare(RUN_ID), "ok", "Prepare")
+
+        activePhase = "baseline"
+        Assertions.Equals(agent.DryRun(RUN_ID, { propName }), "ok", "DryRun")
+        Assertions.Equals(#baselineDraws, 10, "baseline ran all 10 cases")
+
+        activePhase = "checkpoint"
+        Ext.IO.SaveFile(DATA .. "checkpoint.jsonl", "")
+        Assertions.Equals(agent.Checkpoint(RUN_ID, { { set = 1, tests = { propName } } }), "ok", "Checkpoint")
+        Assertions.Equals(readLines("checkpoint.jsonl")[1].status, "passed", "checkpoint passed")
+
+        -- Mutant 2 flips `>=` to `<`, which fails on the first draw where a >= b or a < b disagrees.
+        activePhase = "mutant"
+        Assertions.Equals(agent.RunMutant(RUN_ID, 2, { propName }, 1), "ok", "RunMutant")
+        local res = readLines("results.jsonl")[1]
+        Assertions.Equals(res.status, "Killed", "mutant killed")
+        Assertions.Equals(res.killedBy[1], propName, "killedBy property full name")
+
+        -- Mutant draw prefix must match baseline and stop immediately without shrink/replay attempts.
+        Assertions.Equals(#mutantDraws >= 1 and #mutantDraws <= #baselineDraws, true, "stopped on first failing case")
+        for i = 1, #mutantDraws do
+            Assertions.Equals(mutantDraws[i], baselineDraws[i], "draw prefix matches baseline at #" .. tostring(i))
+        end
+
+        Assertions.Equals(agent.Restore(RUN_ID), "ok", "Restore")
+        Assertions.Equals(MutationFixture.IsAtLeast, original, "original restored")
+    end)
+
+    DribbleSpec.test("property test hitting a genuine step limit in RunMutant still returns Timeout", function()
+        local propName = "Extra property hits loop limit"
+        agent = createAgent(nil, function(registry)
+            registry:BeginSuite("Extra", OWNED)
+            registry:AddTest("property hits loop limit", { _isProperty = true, runs = 3 }, function(ctx)
+                local target = ctx.draw(DribbleSpec.gen.int(3, 6), "target")
+                ctx.expect(MutationLoopFixture.Approach(0, target)).toBe(target)
+            end)
+            registry:EndSuite()
+        end)
+
+        writePlan(FIXTURE_HASH)
+        Assertions.Equals(agent.Prepare(RUN_ID), "ok", "Prepare")
+        Assertions.Equals(agent.DryRun(RUN_ID, { propName }), "ok", "DryRun")
+        Assertions.Equals(agent.RunMutant(RUN_ID, LOOP_FOREVER, { propName }, 1), "ok", "RunMutant")
+        local res = readLines("results.jsonl")[1]
+        Assertions.Equals(res.status, "Timeout", "timeout status")
+        Assertions.Equals(res.message, "step limit", "step limit message")
+    end)
 end)

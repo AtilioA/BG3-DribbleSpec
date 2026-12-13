@@ -46,6 +46,80 @@ local VALID_CONTEXTS = {
 }
 
 local QUIET_THRESHOLD = 100
+local MAX_SEED = 0x7fffffff
+local FNV_OFFSET_BASIS = 0x811c9dc5
+local FNV_PRIME = 0x01000193
+local randomSeedCounter = 0
+
+---@param text string
+---@return integer
+local function fnv1a32(text)
+    local hash = FNV_OFFSET_BASIS
+    for i = 1, #text do
+        hash = (hash ~ string.byte(text, i)) * FNV_PRIME
+        hash = hash & 0xffffffff
+    end
+    return hash
+end
+
+---@param value any
+---@param label string
+---@return integer|"random"
+local function validateSeedOption(value, label)
+    if type(value) == "string" then
+        if string.lower(value) == "random" then
+            return "random"
+        end
+        error(string.format("DribbleSpec: %s must be 'random' or a nonnegative 31-bit integer (0..%d)", label, MAX_SEED), 2)
+    end
+    if type(value) ~= "number" or value ~= math.floor(value) or value < 0 or value > MAX_SEED then
+        error(string.format("DribbleSpec: %s must be 'random' or a nonnegative 31-bit integer (0..%d)", label, MAX_SEED), 2)
+    end
+    return math.tointeger(value)
+end
+
+---@param value any
+---@param label string
+---@return integer
+local function validateRunsOption(value, label)
+    if type(value) ~= "number" or value ~= math.floor(value) or value < 1 or value == math.huge then
+        error(string.format("DribbleSpec: %s must be a positive integer", label), 2)
+    end
+    local intVal = math.tointeger(value)
+    if intVal == nil or intVal < 1 then
+        error(string.format("DribbleSpec: %s must be a positive integer", label), 2)
+    end
+    return intVal
+end
+
+---@param token string
+---@return integer|"random"
+local function parseSeedArg(token)
+    if type(token) ~= "string" or token == "" then
+        error("DribbleSpec: --seed requires 'random' or a nonnegative 31-bit integer", 2)
+    end
+    if string.lower(token) == "random" then
+        return "random"
+    end
+    if string.match(token, "^%d+$") == nil then
+        error(string.format("DribbleSpec: invalid --seed value '%s'; expected 'random' or 0..%d", token, MAX_SEED), 2)
+    end
+    local numeric = tonumber(token)
+    if numeric == nil or numeric < 0 or numeric > MAX_SEED or numeric ~= math.floor(numeric) then
+        error(string.format("DribbleSpec: invalid --seed value '%s'; expected 'random' or 0..%d", token, MAX_SEED), 2)
+    end
+    return math.tointeger(numeric)
+end
+
+---@param token string
+---@return integer
+local function parseRunsArg(token)
+    if type(token) ~= "string" or token == "" or string.match(token, "^%d+$") == nil then
+        error(string.format("DribbleSpec: invalid --runs value '%s'; expected a positive integer", tostring(token or "")), 2)
+    end
+    local numeric = tonumber(token)
+    return validateRunsOption(numeric, "--runs")
+end
 
 local HELP_TOPIC_ALIASES = {
     ["help"] = "help",
@@ -71,6 +145,10 @@ local HELP_TOPIC_ALIASES = {
     ["-q"] = "quiet",
     ["no-quiet"] = "no-quiet",
     ["--no-quiet"] = "no-quiet",
+    ["seed"] = "seed",
+    ["--seed"] = "seed",
+    ["runs"] = "runs",
+    ["--runs"] = "runs",
 }
 
 ---@param topic string|nil
@@ -151,6 +229,20 @@ function Options.Normalize(options)
         end
     end
 
+    if normalized.seed ~= nil then
+        normalized.seed = validateSeedOption(normalized.seed, "options.seed")
+    end
+
+    if normalized.runs ~= nil then
+        normalized.runs = validateRunsOption(normalized.runs, "options.runs")
+    end
+
+    if normalized.propertyShrink == nil then
+        normalized.propertyShrink = true
+    elseif type(normalized.propertyShrink) ~= "boolean" then
+        error("DribbleSpec: options.propertyShrink must be a boolean")
+    end
+
     return normalized
 end
 
@@ -200,6 +292,20 @@ function Options.ParseArgs(args)
             options.context, i = readValue(args, i + 1)
         elseif token == "--mod-uuid" then
             options.ownerModuleUUID, i = readValue(args, i + 1)
+        elseif token == "--seed" then
+            if i + 1 > #args then
+                error("DribbleSpec: --seed requires 'random' or a nonnegative 31-bit integer")
+            end
+            local rawSeed
+            rawSeed, i = readValue(args, i + 1)
+            options.seed = parseSeedArg(rawSeed)
+        elseif token == "--runs" then
+            if i + 1 > #args then
+                error("DribbleSpec: --runs requires a positive integer")
+            end
+            local rawRuns
+            rawRuns, i = readValue(args, i + 1)
+            options.runs = parseRunsArg(rawRuns)
         else
             table.insert(options.unknownArgs, token)
         end
@@ -221,6 +327,22 @@ function Options.ShouldUseQuietMode(options, testCount)
         return true
     end
     return testCount > QUIET_THRESHOLD
+end
+
+--- Resolves `options.seed == "random"` once into a nonnegative 31-bit integer using an external clock source.
+---@param options table
+---@param clock table|nil
+---@return table
+function Options.ResolveSeed(options, clock)
+    if type(options) == "table" and options.seed == "random" then
+        local nowMs = 0
+        if type(clock) == "table" and type(clock.NowMs) == "function" then
+            nowMs = clock.NowMs() or 0
+        end
+        randomSeedCounter = randomSeedCounter + 1
+        options.seed = fnv1a32(tostring(nowMs) .. ":" .. tostring(randomSeedCounter)) & MAX_SEED
+    end
+    return options
 end
 
 return Options

@@ -33,6 +33,54 @@ function ServerRunChannel.Create(deps, channelName)
 
     local service = {}
 
+    ---@param remoteOptions table|nil
+    ---@return table
+    local function buildSerializableOptions(remoteOptions)
+        local src = {}
+        if type(remoteOptions) == "table" then
+            src = remoteOptions
+        end
+        local payload = {
+            failFast = src.failFast == true,
+            verbose = src.verbose == true,
+            quiet = src.quiet == true,
+            noQuiet = src.noQuiet == true,
+            propertyShrink = src.propertyShrink ~= false,
+        }
+        if type(src.namePattern) == "string" then
+            payload.namePattern = src.namePattern
+        end
+        if type(src.context) == "string" then
+            payload.context = src.context
+        end
+        if type(src.ownerModuleUUID) == "string" then
+            payload.ownerModuleUUID = src.ownerModuleUUID
+        end
+        if type(src.seed) == "number" or type(src.seed) == "string" then
+            payload.seed = src.seed
+        end
+        if type(src.runs) == "number" then
+            payload.runs = src.runs
+        end
+        if type(src.tags) == "table" then
+            payload.tags = {}
+            for _, tag in ipairs(src.tags) do
+                if type(tag) == "string" then
+                    table.insert(payload.tags, tag)
+                end
+            end
+        end
+        if type(src.testIds) == "table" then
+            payload.testIds = {}
+            for _, id in ipairs(src.testIds) do
+                if type(id) == "string" then
+                    table.insert(payload.testIds, id)
+                end
+            end
+        end
+        return payload
+    end
+
     ---@param remoteOptions table
     ---@param onReply fun(response: table|nil)
     ---@return boolean
@@ -45,7 +93,7 @@ function ServerRunChannel.Create(deps, channelName)
         end
 
         current:RequestToServer({
-            options = remoteOptions,
+            options = buildSerializableOptions(remoteOptions),
         }, function(response)
             onReply(response)
         end)
