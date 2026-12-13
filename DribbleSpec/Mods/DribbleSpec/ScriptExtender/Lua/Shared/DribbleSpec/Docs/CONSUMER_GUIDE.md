@@ -458,7 +458,7 @@ end)
 ### Bounded shrinking and nondeterminism
 
 - When an attempt fails, DribbleSpec replays and shrinks up to `maxShrinks` attempts (default `500`, configurable on the property or run options). Shrinking is bounded and makes no global minimum guarantee.
-- Before shrinking, DribbleSpec verifies that replaying the failing draws reproduces the failure. If the failure does not reproduce, DribbleSpec prints a nondeterminism warning and retains the original failure without shrinking.
+- After shrinking, DribbleSpec verifies that replaying the final failing draws reproduces the failure (outside the shrink budget). If replay does not reproduce the same failure, DribbleSpec prints a nondeterminism warning and retains the original failure.
 
 ### Reproducing failures and converting to `D.test`
 
@@ -482,9 +482,11 @@ Use either replay path with the same code, context, and deterministic setup:
 2. **Replay from the effective property seed (pinned in code):** set `seed = 1295388300` in `D.property` options:
 
 ```lua
-D.property("buggyClamp stays within [0, 100]", { seed = 1295388300, runs = 100 }, function(ctx)
-    local x = ctx.draw(D.gen.int(0, 500), "x")
-    -- ...
+D.describe("clamp", { tags = { "demo-fail" } }, function()
+    D.property("buggyClamp stays within [0, 100]", { seed = 1295388300, runs = 100 }, function(ctx)
+        local x = ctx.draw(D.gen.int(0, 500), "x")
+        ctx.expect(buggyClamp(x) <= 100).toBeTruthy()
+    end)
 end)
 ```
 

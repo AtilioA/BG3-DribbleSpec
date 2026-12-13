@@ -64,9 +64,15 @@
 ---@field timeoutTicks integer Fails the test after this many ticks without a matching event
 ---@field match? fun(...): boolean Receives the event arguments; only events it accepts end the wait
 
+---@class DribbleSpecResolvedRunOptions
+---@field seed integer Resolved base seed for the active run
+---@field runs? integer Resolved property run-count override when provided
+---@field propertyShrink boolean Whether property shrinking is enabled for the active run
+
 ---@class DribbleSpecTestContext
 ---@field meta DribbleSpecTestContextMeta Metadata about the currently executing test/suite
 ---@field sandbox DribbleSpecTestSandbox Restores tracked state after the test or suite
+---@field runOptions DribbleSpecResolvedRunOptions Resolved run options for the active run
 ---@field expect fun(actual: any): DribbleSpecExpectation Creates an expectation for the given value
 ---@field mockFn fun(impl?: function): table Creates a new mock function
 ---@field spyOn fun(target: table, methodName: string): table Replaces a method on a target object with a spy
@@ -88,7 +94,7 @@
 ---@class DribbleSpecPropertyContext
 ---@field meta DribbleSpecTestContextMeta Metadata about the currently executing property
 ---@field sandbox DribbleSpecTestSandbox Per-attempt sandbox restored after each generated attempt
----@field runOptions DribbleSpecRunOptions Normalized options for the active run
+---@field runOptions DribbleSpecResolvedRunOptions Resolved run options for the active run
 ---@field expect fun(actual: any): DribbleSpecExpectation Creates an expectation for the given value
 ---@field mockFn fun(impl?: function): table Creates a new mock function
 ---@field spyOn fun(target: table, methodName: string): table Replaces a method on a target object with a spy
@@ -96,6 +102,7 @@
 ---@field skip fun(reason?: string) Throws a SkipSignal to skip the entire property entry
 ---@field requireClient fun() Skips the property if it is not running in the client context
 ---@field requireServer fun() Skips the property if it is not running in the server context
+---@field entityRef fun(source: any): table Retrieves a stable entity reference
 ---@field draw fun(gen: DribbleSpecGenerator<any>, label?: string): any Draws a value from a generator and records it for failure reporting
 ---@field assume fun(condition: any) Discards the current attempt (not the whole property) when condition is falsy
 
