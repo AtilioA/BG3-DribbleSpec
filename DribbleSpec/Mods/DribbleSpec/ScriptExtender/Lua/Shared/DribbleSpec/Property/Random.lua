@@ -70,13 +70,18 @@ end
 ---@param maxInclusive integer
 ---@return integer
 function Rng:NextInt(maxInclusive)
-    if type(maxInclusive) ~= "number" or maxInclusive < 0 or maxInclusive ~= math.floor(maxInclusive) then
+    if
+        type(maxInclusive) ~= "number"
+        or maxInclusive ~= maxInclusive
+        or maxInclusive == math.huge
+        or maxInclusive == -math.huge
+        or maxInclusive < 0
+        or math.tointeger(maxInclusive) == nil
+    then
         error("Rng:NextInt(maxInclusive) requires a nonnegative integer", 2)
     end
     local maxInt = math.tointeger(maxInclusive)
-    if maxInt == 0 then
-        return 0
-    end
+    if maxInt == 0 then return 0 end
 
     -- Mask to the smallest 2^k - 1 >= maxInt and reject out-of-range draws for uniformity.
     local mask = maxInt
@@ -89,9 +94,7 @@ function Rng:NextInt(maxInclusive)
 
     while true do
         local candidate = self:NextU64() & mask
-        if candidate >= 0 and candidate <= maxInt then
-            return candidate
-        end
+        if candidate >= 0 and candidate <= maxInt then return candidate end
     end
 end
 

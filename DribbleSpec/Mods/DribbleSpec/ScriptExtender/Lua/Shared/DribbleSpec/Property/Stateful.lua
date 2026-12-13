@@ -73,10 +73,17 @@ local function validateSpec(spec)
 
     local maxSteps = DEFAULT_MAX_STEPS
     if spec.maxSteps ~= nil then
-        if type(spec.maxSteps) ~= "number" or spec.maxSteps < 1 or spec.maxSteps ~= math.floor(spec.maxSteps) then
-            error("stateful(spec) maxSteps must be a positive integer", 3)
+        local maxStepsInt = nil
+        if
+            type(spec.maxSteps) == "number"
+            and spec.maxSteps == spec.maxSteps
+            and spec.maxSteps ~= math.huge
+            and spec.maxSteps ~= -math.huge
+        then
+            maxStepsInt = math.tointeger(spec.maxSteps)
         end
-        maxSteps = math.tointeger(spec.maxSteps)
+        if maxStepsInt == nil or maxStepsInt < 1 then error("stateful(spec) maxSteps must be a positive integer", 3) end
+        maxSteps = maxStepsInt
     end
 
     if type(spec.commands) ~= "table" or #spec.commands == 0 then
@@ -220,6 +227,7 @@ function Stateful.Build(spec)
                         chosenCmd = cmd
                         chosenArgs = args
                         chosenHasArgs = cmd.args ~= nil
+                        if cmd.args ~= nil then return { command = cmd.name, args = snapshotValue(args) } end
                         return cmd.name
                     end)
                 end,

@@ -26,12 +26,20 @@ local function snapshotValue(value, seen)
 end
 
 ---@param value any
+---@return boolean
+local function isFiniteInteger(value)
+    return type(value) == "number"
+        and value == value
+        and value ~= math.huge
+        and value ~= -math.huge
+        and math.tointeger(value) ~= nil
+end
+
+---@param value any
 ---@param label string
 ---@return integer
 local function validateRuns(value, label)
-    if type(value) ~= "number" or value < 1 or value ~= math.floor(value) then
-        error(string.format("%s must be a positive integer", label), 2)
-    end
+    if not isFiniteInteger(value) or value < 1 then error(string.format("%s must be a positive integer", label), 2) end
     return math.tointeger(value)
 end
 
@@ -39,7 +47,7 @@ end
 ---@param label string
 ---@return integer
 local function validateMaxShrinks(value, label)
-    if type(value) ~= "number" or value < 0 or value ~= math.floor(value) then
+    if not isFiniteInteger(value) or value < 0 then
         error(string.format("%s must be a nonnegative integer", label), 2)
     end
     return math.tointeger(value)
@@ -266,9 +274,15 @@ local function raiseShrunkFailure(params, config, stats, initial)
             report.restoreErrors = shrunk.restoreErrors
         else
             local verified = runReplayAttempt(params, shrunk.choices)
+            local expectedError = initial.error
+            if shrunk.accepted > 0 then expectedError = shrunk.error end
             if verified.restoreErrors and #verified.restoreErrors > 0 then
                 report.restoreErrors = verified.restoreErrors
-            elseif verified.status ~= "failed" or Shrinker.ExtractFailureSite(verified.error) ~= targetSite then
+            elseif
+                verified.status ~= "failed"
+                or Shrinker.ExtractFailureSite(verified.error) ~= targetSite
+                or tostring(verified.error) ~= tostring(expectedError)
+            then
                 report.nondeterministic = true
             elseif shrunk.accepted > 0 then
                 report.reducedDraws = shrunk.draws

@@ -1,5 +1,7 @@
 --- Choice-recording and replayable entropy source for property generators.
 
+local SkipSignal = Ext.Require("Shared/DribbleSpec/Runtime/SkipSignal.lua")
+
 local Source = {}
 
 local DISCARD_SIGNAL_MARKER = {}
@@ -91,7 +93,14 @@ end
 ---@param maxInclusive integer
 ---@return integer
 function ChoiceSource:Choice(maxInclusive)
-    if type(maxInclusive) ~= "number" or maxInclusive < 0 or maxInclusive ~= math.floor(maxInclusive) then
+    if
+        type(maxInclusive) ~= "number"
+        or maxInclusive ~= maxInclusive
+        or maxInclusive == math.huge
+        or maxInclusive == -math.huge
+        or maxInclusive < 0
+        or math.tointeger(maxInclusive) == nil
+    then
         error("Source:Choice(maxInclusive) requires a nonnegative integer", 2)
     end
     local bound = math.tointeger(maxInclusive)
@@ -100,7 +109,15 @@ function ChoiceSource:Choice(maxInclusive)
         self._replayIndex = self._replayIndex + 1
         value = self._replay[self._replayIndex]
         if value == nil then value = 0 end
-        if type(value) ~= "number" or value < 0 or value > bound or value ~= math.floor(value) then
+        if
+            type(value) ~= "number"
+            or value ~= value
+            or value == math.huge
+            or value == -math.huge
+            or value < 0
+            or value > bound
+            or math.tointeger(value) == nil
+        then
             error(
                 setmetatable({
                     _marker = REPLAY_REJECT_MARKER,
@@ -151,7 +168,12 @@ function ChoiceSource:WithSpan(tag, fn)
     local span = self:BeginSpan(tag)
     -- Captures errors inside the span so EndSpan runs while preserving original callback stack frames.
     local ok, result = xpcall(fn, function(err)
-        if Source.IsDiscardSignal(err) or Source.IsReplayRejectSignal(err) or Source.IsCapturedError(err) then
+        if
+            Source.IsDiscardSignal(err)
+            or Source.IsReplayRejectSignal(err)
+            or Source.IsCapturedError(err)
+            or SkipSignal.Is(err)
+        then
             return err
         end
         return setmetatable({

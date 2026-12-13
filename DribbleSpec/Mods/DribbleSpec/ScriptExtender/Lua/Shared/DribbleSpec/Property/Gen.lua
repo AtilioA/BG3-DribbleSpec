@@ -97,14 +97,32 @@ end
 ---@param source table
 ---@return integer
 local function drawDirectInt(loInt, hiInt, source)
-    local range = hiInt - loInt
-    if loInt >= 0 then return loInt + source:Choice(range) end
-    if hiInt <= 0 then return hiInt - source:Choice(range) end
-    local offset = source:Choice(range)
-    if offset == 0 then return 0 end
-    if offset <= hiInt then return offset end
-    local result = -(offset - hiInt)
-    if result < loInt then return loInt end
+    if loInt >= 0 then return loInt + source:Choice(hiInt - loInt) end
+    if hiInt <= 0 then
+        if loInt == math.mininteger and hiInt == 0 then
+            if source:Choice(1) == 0 then return 0 end
+            return -1 - source:Choice(math.maxinteger)
+        end
+        return hiInt - source:Choice(hiInt - loInt)
+    end
+    local result
+    if hiInt > math.maxinteger + loInt then
+        if source:Choice(1) == 0 then
+            result = source:Choice(hiInt)
+        else
+            result = -1 - source:Choice(-1 - loInt)
+        end
+    else
+        local offset = source:Choice(hiInt - loInt)
+        if offset == 0 then
+            result = 0
+        elseif offset <= hiInt then
+            result = offset
+        else
+            result = -(offset - hiInt)
+            if result < loInt then result = loInt end
+        end
+    end
     return result
 end
 
@@ -142,20 +160,12 @@ function Gen.int(lo, hi)
     addBoundary(-1)
 
     return makeGenerator("int", function(_, source)
-        local span = source:BeginSpan("int")
-        local result
-        if loInt == hiInt then
-            result = loInt
-        else
+        return source:WithSpan("int", function()
+            if loInt == hiInt then return loInt end
             local mode = source:Choice(7)
-            if mode == 1 and #boundaries > 1 then
-                result = boundaries[source:Choice(#boundaries - 1) + 1]
-            else
-                result = drawDirectInt(loInt, hiInt, source)
-            end
-        end
-        source:EndSpan(span)
-        return result
+            if mode == 1 and #boundaries > 1 then return boundaries[source:Choice(#boundaries - 1) + 1] end
+            return drawDirectInt(loInt, hiInt, source)
+        end)
     end)
 end
 
@@ -196,31 +206,21 @@ function Gen.float(lo, hi)
     addBoundary(-1.0)
 
     return makeGenerator("float", function(_, source)
-        local span = source:BeginSpan("float")
-        local result
-        if lo == hi then
-            result = lo + 0.0
-        else
+        return source:WithSpan("float", function()
+            if lo == hi then return lo + 0.0 end
             local mode = source:Choice(7)
-            if mode == 1 and #boundaries > 1 then
-                result = boundaries[source:Choice(#boundaries - 1) + 1]
-            else
-                local raw = source:Choice(FLOAT_PREC_MAX)
-                if raw == 0 then
-                    result = simplest
-                else
-                    local frac = raw / FLOAT_PREC_SCALE
-                    result = lo * (1.0 - frac) + hi * frac
-                    if result < lo then
-                        result = lo
-                    elseif result > hi then
-                        result = hi
-                    end
-                end
+            if mode == 1 and #boundaries > 1 then return boundaries[source:Choice(#boundaries - 1) + 1] end
+            local raw = source:Choice(FLOAT_PREC_MAX)
+            if raw == 0 then return simplest end
+            local frac = raw / FLOAT_PREC_SCALE
+            local result = lo * (1.0 - frac) + hi * frac
+            if result < lo then
+                return lo
+            elseif result > hi then
+                return hi
             end
-        end
-        source:EndSpan(span)
-        return result
+            return result
+        end)
     end)
 end
 
@@ -303,26 +303,26 @@ function Gen.string(opts)
     local alphaLen = #alphabet
 
     return makeGenerator("string", function(_, source)
-        local span = source:BeginSpan("string")
-        local len
-        if minInt == maxInt then
-            len = minInt
-        else
-            local mode = source:Choice(7)
-            if mode == 1 then
+        return source:WithSpan("string", function()
+            local len
+            if minInt == maxInt then
                 len = minInt
             else
-                len = minInt + source:Choice(maxInt - minInt)
+                local mode = source:Choice(7)
+                if mode == 1 then
+                    len = minInt
+                else
+                    len = minInt + source:Choice(maxInt - minInt)
+                end
             end
-        end
 
-        local chars = {}
-        for i = 1, len do
-            local idx = source:Choice(alphaLen - 1) + 1
-            chars[i] = string.sub(alphabet, idx, idx)
-        end
-        source:EndSpan(span)
-        return table.concat(chars)
+            local chars = {}
+            for i = 1, len do
+                local idx = source:Choice(alphaLen - 1) + 1
+                chars[i] = string.sub(alphabet, idx, idx)
+            end
+            return table.concat(chars)
+        end)
     end)
 end
 
