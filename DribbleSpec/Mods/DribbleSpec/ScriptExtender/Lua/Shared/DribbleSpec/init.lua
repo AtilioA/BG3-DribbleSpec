@@ -128,7 +128,7 @@ local function executeRun(options)
         return ResultModel.Finalize(ResultModel.NewRun("unknown", normalized, 0), 0)
     end
 
-    Options.ResolveSeed(normalized, Clock)
+    normalized = Options.ResolveSeed(normalized, Clock)
 
     return ExecutionRouter.Run(normalized, {
         isClient = function()

@@ -235,6 +235,15 @@ local function runReplayAttempt(params, choices)
     return result
 end
 
+---@param err any
+---@return string
+local function stripTraceback(err)
+    local text = tostring(err)
+    local idx = text:find("\nstack traceback:", 1, true)
+    if idx ~= nil then return text:sub(1, idx - 1) end
+    return text
+end
+
 ---@param params table
 ---@param config table
 ---@param stats table
@@ -281,7 +290,7 @@ local function raiseShrunkFailure(params, config, stats, initial)
             elseif
                 verified.status ~= "failed"
                 or Shrinker.ExtractFailureSite(verified.error) ~= targetSite
-                or tostring(verified.error) ~= tostring(expectedError)
+                or stripTraceback(verified.error) ~= stripTraceback(expectedError)
             then
                 report.nondeterministic = true
             elseif shrunk.accepted > 0 then
