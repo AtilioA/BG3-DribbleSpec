@@ -1,6 +1,10 @@
 local DribbleSpec = _G.DribbleSpec or Ext.Require("Shared/DribbleSpec/init.lua")
 local RunnerHarness = Ext.Require("Shared/DribbleSpec/Tests/Support/RunnerHarness.lua")
 local Assertions = Ext.Require("Shared/DribbleSpec/Tests/Support/Assertions.lua")
+local Expect = Ext.Require("Shared/DribbleSpec/Expect/Expect.lua")
+local Property = Ext.Require("Shared/DribbleSpec/Property/Property.lua")
+local Sandbox = Ext.Require("Shared/DribbleSpec/Internal/Sandbox.lua")
+local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
 
 DribbleSpec.describe(
     "DribbleSpec Phase9 P9.6 shrinking and nondeterminism",
@@ -104,7 +108,6 @@ DribbleSpec.describe(
             local msg = run.suites[1].tests[1].error.message
             Assertions.Contains(msg, "x=50", "shrunk to 50 without accepting x=0 from another line")
 
-            local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
             local shortSrc = Source.FromChoices({ 3 })
             Assertions.Equals(shortSrc:Choice(10), 3, "first choice replayed")
             Assertions.Equals(shortSrc:Choice(10), 0, "exhausted replay reads zero")
@@ -180,7 +183,6 @@ DribbleSpec.describe(
         end)
 
         DribbleSpec.test("suppresses speculative assertion events and preserves enclosing observer", function()
-            local Expect = Ext.Require("Shared/DribbleSpec/Expect/Expect.lua")
             local outerEvents = {}
             local outerObserver = function(ev)
                 table.insert(outerEvents, ev)
@@ -204,7 +206,6 @@ DribbleSpec.describe(
             Assertions.Equals(failedEvents, 1, "only the initial failing assertion is recorded in verbose events")
 
             Expect.SetAssertionObserver(outerObserver)
-            local Property = Ext.Require("Shared/DribbleSpec/Property/Property.lua")
             -- Expects Property.Execute to raise a formatted failure report after shrinking.
             local ok = pcall(function()
                 Property.Execute({
@@ -218,7 +219,6 @@ DribbleSpec.describe(
                     },
                     options = {},
                     createAttemptContext = function()
-                        local Sandbox = Ext.Require("Shared/DribbleSpec/Internal/Sandbox.lua")
                         return {
                             sandbox = Sandbox.Create(),
                             expect = Expect.Expect,

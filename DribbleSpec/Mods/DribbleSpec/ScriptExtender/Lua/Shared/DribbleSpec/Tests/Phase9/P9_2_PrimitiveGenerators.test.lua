@@ -1,13 +1,14 @@
 local DribbleSpec = _G.DribbleSpec or Ext.Require("Shared/DribbleSpec/init.lua")
 local Assertions = Ext.Require("Shared/DribbleSpec/Tests/Support/Assertions.lua")
+local Gen = Ext.Require("Shared/DribbleSpec/Property/Gen.lua")
+local Random = Ext.Require("Shared/DribbleSpec/Property/Random.lua")
+local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
 
 DribbleSpec.describe(
     "DribbleSpec Phase9 P9.2 primitive generators",
     { tags = { "unit", "phase9", "property" } },
     function()
         DribbleSpec.test("Source records choices and replays them without consuming randomness", function()
-            local Random = Ext.Require("Shared/DribbleSpec/Property/Random.lua")
-            local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
 
             local rng = Random.Create(123)
             local live = Source.FromRng(rng)
@@ -31,8 +32,6 @@ DribbleSpec.describe(
         DribbleSpec.test(
             "int respects bounds, choice-zero simplest value, nonnegative monotonicity, and boundaries",
             function()
-                local Random = Ext.Require("Shared/DribbleSpec/Property/Random.lua")
-                local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
                 local Gen = DribbleSpec.gen
 
                 -- Choice 0 yields simplest legal value
@@ -72,8 +71,6 @@ DribbleSpec.describe(
         )
 
         DribbleSpec.test("float, bool, constant, elements, oneOf, and string validate and generate", function()
-            local Random = Ext.Require("Shared/DribbleSpec/Property/Random.lua")
-            local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
             local Gen = DribbleSpec.gen
 
             local rng = Random.Create(99)
@@ -125,9 +122,6 @@ DribbleSpec.describe(
         end)
 
         DribbleSpec.test("Gen.int handles wide 64-bit signed bounds without overflow", function()
-            local Random = Ext.Require("Shared/DribbleSpec/Property/Random.lua")
-            local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
-            local Gen = Ext.Require("Shared/DribbleSpec/Property/Gen.lua")
             local rng = Random.Create(77)
             local wideGen = Gen.int(-5000000000000000000, 5000000000000000000)
             Assertions.Equals(wideGen:draw(Source.FromChoices({ 0, 0, 0 })), 0, "wide choice 0 yields 0")
@@ -153,8 +147,6 @@ DribbleSpec.describe(
         end)
 
         DribbleSpec.test("primitive generators close spans on ReplayRejectSignal", function()
-            local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
-            local Gen = Ext.Require("Shared/DribbleSpec/Property/Gen.lua")
             local generators = {
                 Gen.int(0, 10),
                 Gen.float(0.0, 10.0),

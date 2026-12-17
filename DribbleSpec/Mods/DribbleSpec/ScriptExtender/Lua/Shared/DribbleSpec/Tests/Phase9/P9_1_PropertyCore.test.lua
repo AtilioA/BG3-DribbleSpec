@@ -1,6 +1,8 @@
 local DribbleSpec = _G.DribbleSpec or Ext.Require("Shared/DribbleSpec/init.lua")
 local RunnerHarness = Ext.Require("Shared/DribbleSpec/Tests/Support/RunnerHarness.lua")
 local Assertions = Ext.Require("Shared/DribbleSpec/Tests/Support/Assertions.lua")
+local Random = Ext.Require("Shared/DribbleSpec/Property/Random.lua")
+local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
 
 DribbleSpec.describe("DribbleSpec Phase9 P9.1 property core", { tags = { "unit", "phase9", "property" } }, function()
     DribbleSpec.test("runs 100 successful cases as one result and one hook pair", function()
@@ -180,7 +182,6 @@ DribbleSpec.describe("DribbleSpec Phase9 P9.1 property core", { tags = { "unit",
     end)
 
     DribbleSpec.test("pins SplitMix64 PRNG sequence and FNV-1a seed derivation", function()
-        local Random = Ext.Require("Shared/DribbleSpec/Property/Random.lua")
         local seed = Random.DeriveSeed(0, "suite::prop")
         Assertions.Equals(seed >= 0 and seed <= 0x7fffffff, true, "31-bit nonnegative seed")
         Assertions.Equals(Random.DeriveSeed(0, "suite::prop"), seed, "deterministic derivation")
@@ -194,8 +195,6 @@ DribbleSpec.describe("DribbleSpec Phase9 P9.1 property core", { tags = { "unit",
     end)
 
     DribbleSpec.test("rejects non-finite and out-of-range float integers across property validators", function()
-        local Random = Ext.Require("Shared/DribbleSpec/Property/Random.lua")
-        local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
 
         local badValues = { math.huge, -math.huge, 0 / 0, 1e20 }
         local rng = Random.Create(1)

@@ -1,14 +1,14 @@
 local DribbleSpec = _G.DribbleSpec or Ext.Require("Shared/DribbleSpec/init.lua")
 local Assertions = Ext.Require("Shared/DribbleSpec/Tests/Support/Assertions.lua")
 local RunnerHarness = Ext.Require("Shared/DribbleSpec/Tests/Support/RunnerHarness.lua")
+local Random = Ext.Require("Shared/DribbleSpec/Property/Random.lua")
+local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
 
 DribbleSpec.describe(
     "DribbleSpec Phase9 P9.5 container and combinator generators",
     { tags = { "unit", "phase9", "property" } },
     function()
         DribbleSpec.test("array supports min=max, empty collections, maxLen, and bounded defaults", function()
-            local Random = Ext.Require("Shared/DribbleSpec/Property/Random.lua")
-            local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
             local Gen = DribbleSpec.gen
 
             -- min=max fixed length
@@ -44,8 +44,6 @@ DribbleSpec.describe(
         end)
 
         DribbleSpec.test("dict counts unique keys, respects bounds, and terminates on impossible key counts", function()
-            local Random = Ext.Require("Shared/DribbleSpec/Property/Random.lua")
-            local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
             local Gen = DribbleSpec.gen
 
             local rng = Random.Create(22)
@@ -83,7 +81,6 @@ DribbleSpec.describe(
         end)
 
         DribbleSpec.test("nil handling for optional, record, tuple, array, and dict", function()
-            local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
             local Gen = DribbleSpec.gen
 
             -- optional yields nil on choice 0 and inner value on choice 1
@@ -210,8 +207,6 @@ DribbleSpec.describe(
         end)
 
         DribbleSpec.test("equivalent records in different insertion orders replay identically", function()
-            local Random = Ext.Require("Shared/DribbleSpec/Property/Random.lua")
-            local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
             local Gen = DribbleSpec.gen
 
             local fieldsA = {}
@@ -245,8 +240,6 @@ DribbleSpec.describe(
         end)
 
         DribbleSpec.test("callback errors retain original location and close spans", function()
-            local Random = Ext.Require("Shared/DribbleSpec/Property/Random.lua")
-            local Source = Ext.Require("Shared/DribbleSpec/Property/Source.lua")
             local Gen = DribbleSpec.gen
 
             local function failingMapper()
