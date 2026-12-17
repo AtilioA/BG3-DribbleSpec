@@ -46,3 +46,7 @@ Ext.Require("Shared/MyMod/Tests/Runtime.test.lua")
 - `!d --tag mymod`
 - `!d --tag unit`
 - `!mytests`
+
+## Waiting and E2E tests
+
+Tests can wait for real game ticks with `ctx.nextTick`, `ctx.waitUntil`, and `ctx.waitForEvent`, and undo world changes with `ctx.sandbox:TrackRestore`. A run with waits finishes on a later tick; read its result through `onComplete`. For E2E tests against a live save, follow the checklist in the consumer guide's "E2E tests on a live save" section: each test must be able to go red.

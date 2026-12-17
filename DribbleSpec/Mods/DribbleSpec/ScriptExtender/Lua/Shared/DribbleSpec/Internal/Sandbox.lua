@@ -19,16 +19,20 @@ function Sandbox:TrackRestore(restoreFn)
     table.insert(self._restorers, 1, restoreFn)
 end
 
----@return integer restoredCount
+--- Runs every tracked restore, last registered first; a throwing restore does not stop the others.
+---@return string[] errors tracebacks of the restores that threw
 function Sandbox:RestoreAll()
-    local restoredCount = 0
+    local errors = {}
     for _, restoreFn in ipairs(self._restorers) do
-        pcall(restoreFn)
-        restoredCount = restoredCount + 1
+        -- Any consumer restore error; it is returned so the runner fails the test.
+        local ok, err = xpcall(restoreFn, debug.traceback)
+        if not ok then
+            table.insert(errors, err)
+        end
     end
 
     self._restorers = {}
-    return restoredCount
+    return errors
 end
 
 return Sandbox

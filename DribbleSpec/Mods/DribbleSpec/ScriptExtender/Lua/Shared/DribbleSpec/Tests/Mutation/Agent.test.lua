@@ -174,6 +174,19 @@ DribbleSpec.describe("DribbleSpec Mutation agent", { tags = { "mutation" } }, fu
         Assertions.Equals(#lines[1].hits, 0, "hits")
     end)
 
+    DribbleSpec.test("a test that waits for game ticks fails the dry run at once with a clear message", function()
+        agent = createAgent(nil, function(registry)
+            registry:BeginSuite("Extra", OWNED)
+            registry:AddTest("waits", {}, function(ctx)
+                ctx.nextTick()
+            end)
+            registry:EndSuite()
+        end)
+        writePlan(FIXTURE_HASH)
+        agent.Prepare(RUN_ID)
+        Assertions.Contains(agent.DryRun(RUN_ID, { "Extra waits" }), "cannot wait for game ticks", "DryRun")
+    end)
+
     DribbleSpec.test("DryRun raises for a selected test that did not run", function()
         writePlan(FIXTURE_HASH)
         agent.Prepare(RUN_ID)
@@ -328,7 +341,7 @@ DribbleSpec.describe("DribbleSpec Mutation agent", { tags = { "mutation" } }, fu
         end)
         writePlan(FIXTURE_HASH)
         agent.Prepare(RUN_ID)
-        Assertions.Equals(agent.DryRun(RUN_ID, { "Extra fails" }), "error: test failed in dry run: Extra fails", "DryRun")
+        Assertions.Equals(agent.DryRun(RUN_ID, { "Extra fails" }), "error: test failed in dry run: Extra fails: no", "DryRun")
     end)
 
     DribbleSpec.test("a failing beforeAll aborts DryRun naming the hook and the selected test", function()
@@ -341,7 +354,7 @@ DribbleSpec.describe("DribbleSpec Mutation agent", { tags = { "mutation" } }, fu
         writePlan(FIXTURE_HASH)
         agent.Prepare(RUN_ID)
         Assertions.Equals(agent.DryRun(RUN_ID, { "Extra after hook" }),
-            "error: test failed in dry run: Extra [hook] beforeAll (selected: Extra after hook)", "DryRun")
+            "error: test failed in dry run: Extra [hook] beforeAll (selected: Extra after hook): no", "DryRun")
     end)
 
     DribbleSpec.test("Checkpoint runs each set together with no active mutant and lists failing tests", function()
@@ -423,5 +436,78 @@ DribbleSpec.describe("DribbleSpec Mutation agent", { tags = { "mutation" } }, fu
         Assertions.Equals(agent.Prepare(RUN_ID),
             "error: deployed source differs from repo: Shared/DribbleSpec/Tests/Mutation/Fixture.lua", "Prepare")
         Assertions.Equals(MutationFixture.IsAtLeast, original, "not patched")
+    end)
+
+    DribbleSpec.test("property test passes DryRun and Checkpoint, kills mutant without shrinking, and restores", function()
+        local propName = "Extra property checks IsAtLeast"
+        local recordedDraws = {}
+        local activePhase = "baseline"
+        local baselineDraws = {}
+        local mutantDraws = {}
+
+        agent = createAgent(nil, function(registry)
+            registry:BeginSuite("Extra", OWNED)
+            registry:AddTest("property checks IsAtLeast", { _isProperty = true, runs = 10 }, function(ctx)
+                local a = ctx.draw(DribbleSpec.gen.int(0, 20), "a")
+                local b = ctx.draw(DribbleSpec.gen.int(0, 20), "b")
+                local entry = tostring(a) .. ":" .. tostring(b)
+                if activePhase == "baseline" then
+                    table.insert(baselineDraws, entry)
+                elseif activePhase == "mutant" then
+                    table.insert(mutantDraws, entry)
+                end
+                table.insert(recordedDraws, entry)
+                ctx.expect(MutationFixture.IsAtLeast(a, b)).toBe(a >= b)
+            end)
+            registry:EndSuite()
+        end)
+
+        writePlan(FIXTURE_HASH)
+        Assertions.Equals(agent.Prepare(RUN_ID), "ok", "Prepare")
+
+        activePhase = "baseline"
+        Assertions.Equals(agent.DryRun(RUN_ID, { propName }), "ok", "DryRun")
+        Assertions.Equals(#baselineDraws, 10, "baseline ran all 10 cases")
+
+        activePhase = "checkpoint"
+        Ext.IO.SaveFile(DATA .. "checkpoint.jsonl", "")
+        Assertions.Equals(agent.Checkpoint(RUN_ID, { { set = 1, tests = { propName } } }), "ok", "Checkpoint")
+        Assertions.Equals(readLines("checkpoint.jsonl")[1].status, "passed", "checkpoint passed")
+
+        -- Mutant 2 flips `>=` to `<`, which fails on the first draw where a >= b or a < b disagrees.
+        activePhase = "mutant"
+        Assertions.Equals(agent.RunMutant(RUN_ID, 2, { propName }, 1), "ok", "RunMutant")
+        local res = readLines("results.jsonl")[1]
+        Assertions.Equals(res.status, "Killed", "mutant killed")
+        Assertions.Equals(res.killedBy[1], propName, "killedBy property full name")
+
+        -- Mutant draw prefix must match baseline and stop immediately without shrink/replay attempts.
+        Assertions.Equals(#mutantDraws >= 1 and #mutantDraws <= #baselineDraws, true, "stopped on first failing case")
+        for i = 1, #mutantDraws do
+            Assertions.Equals(mutantDraws[i], baselineDraws[i], "draw prefix matches baseline at #" .. tostring(i))
+        end
+
+        Assertions.Equals(agent.Restore(RUN_ID), "ok", "Restore")
+        Assertions.Equals(MutationFixture.IsAtLeast, original, "original restored")
+    end)
+
+    DribbleSpec.test("property test hitting a genuine step limit in RunMutant still returns Timeout", function()
+        local propName = "Extra property hits loop limit"
+        agent = createAgent(nil, function(registry)
+            registry:BeginSuite("Extra", OWNED)
+            registry:AddTest("property hits loop limit", { _isProperty = true, runs = 3 }, function(ctx)
+                local target = ctx.draw(DribbleSpec.gen.int(3, 6), "target")
+                ctx.expect(MutationLoopFixture.Approach(0, target)).toBe(target)
+            end)
+            registry:EndSuite()
+        end)
+
+        writePlan(FIXTURE_HASH)
+        Assertions.Equals(agent.Prepare(RUN_ID), "ok", "Prepare")
+        Assertions.Equals(agent.DryRun(RUN_ID, { propName }), "ok", "DryRun")
+        Assertions.Equals(agent.RunMutant(RUN_ID, LOOP_FOREVER, { propName }, 1), "ok", "RunMutant")
+        local res = readLines("results.jsonl")[1]
+        Assertions.Equals(res.status, "Timeout", "timeout status")
+        Assertions.Equals(res.message, "step limit", "step limit message")
     end)
 end)

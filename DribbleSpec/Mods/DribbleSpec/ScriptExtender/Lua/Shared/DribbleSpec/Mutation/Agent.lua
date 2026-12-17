@@ -158,7 +158,12 @@ function Agent.Create(deps)
     local dryRunSteps = {}
 
     local function runOptions(testIds)
-        return { ownerModuleUUID = owner, testIds = testIds }
+        return {
+            ownerModuleUUID = owner,
+            testIds = testIds,
+            propertyShrink = false,
+            disallowWait = "mutation runs read each result at once; they support only tests that do not wait",
+        }
     end
 
     local function restore()
@@ -253,13 +258,20 @@ function Agent.Create(deps)
                     Runtime.hits, Runtime.steps = {}, 0
                     local started = clock()
                     local run = deps.run(runOptions({ id }))
-                    local result, failed
+                    local result, failed, failedMessage
                     eachResult(run.suites, function(test)
                         if test.fullName == id then result = test end
-                        if test.status == "failed" then failed = failed or test.fullName end
+                        if test.status == "failed" and failed == nil then
+                            failed = test.fullName
+                            failedMessage = test.error and tostring(test.error.message):match("[^\n]*") or nil
+                        end
                     end)
                     if failed ~= nil then
-                        error("test failed in dry run: " .. failed .. (failed ~= id and " (selected: " .. id .. ")" or ""), 0)
+                        local selected = ""
+                        if failed ~= id then
+                            selected = " (selected: " .. id .. ")"
+                        end
+                        error(string.format("test failed in dry run: %s%s: %s", failed, selected, tostring(failedMessage)), 0)
                     end
                     if result == nil then
                         error("test not run: " .. id, 0)

@@ -78,4 +78,40 @@ DribbleSpec.describe("DribbleSpec ServerRunChannel unit", { tags = { "unit", "ph
 
         rawset(_G, "__DRIBBLESPEC_SERVER_RUN_HANDLER_REGISTERED", previousFlag)
     end)
+
+    DribbleSpec.test("runs a forwarded run with waits disallowed", function()
+        local capturedHandler = nil
+        local previousFlag = rawget(_G, "__DRIBBLESPEC_SERVER_RUN_HANDLER_REGISTERED")
+        rawset(_G, "__DRIBBLESPEC_SERVER_RUN_HANDLER_REGISTERED", nil)
+
+        local channel = ServerRunChannel.Create({
+            moduleUUID = ModuleUUID,
+            options = {
+                Normalize = function(options)
+                    return options
+                end,
+            },
+            runLocal = function(options)
+                return { disallowWait = options.disallowWait }
+            end,
+            printWarning = function(_)
+            end,
+            isServer = function()
+                return true
+            end,
+            createChannel = function(_, _)
+                return {
+                    SetRequestHandler = function(_, handler)
+                        capturedHandler = handler
+                    end,
+                }
+            end,
+        }, "DribbleSpec_RunServer_Pending")
+
+        channel.RegisterServerRunHandler()
+        local response = capturedHandler({ options = {} }, nil)
+        rawset(_G, "__DRIBBLESPEC_SERVER_RUN_HANDLER_REGISTERED", previousFlag)
+
+        Assertions.Contains(response.runResult.disallowWait, "server console", "disallowWait reason")
+    end)
 end)

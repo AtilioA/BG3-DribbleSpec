@@ -305,6 +305,10 @@ function ConsoleReporter.BuildLines(runResult)
     table.insert(lines, summaryMetricLine("Failed", "failed", failed))
     table.insert(lines, summaryMetricLine("Skipped", "skipped", skipped))
     table.insert(lines, summaryMetricLine("Total", nil, total))
+    if runResult.options and type(runResult.options.seed) == "number" then
+        table.insert(lines,
+            string.format("  %s %s", color("Seed:", COLORS.white), color(tostring(runResult.options.seed), COLORS.white, true)))
+    end
     if durationMs > 0 then
         table.insert(lines,
             string.format("  %s %s", color("Duration (ms):", COLORS.white), color(tostring(durationMs), COLORS.white, true)))

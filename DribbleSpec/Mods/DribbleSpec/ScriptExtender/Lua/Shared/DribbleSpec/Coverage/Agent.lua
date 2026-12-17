@@ -116,7 +116,11 @@ function Agent.Create(deps)
             for _, id in ipairs(testIds) do
                 Runtime.Take()
                 local started = clock()
-                local run = deps.run({ ownerModuleUUID = owner, testIds = { id } })
+                local run = deps.run({
+                    ownerModuleUUID = owner,
+                    testIds = { id },
+                    disallowWait = "coverage runs read each result at once; they support only tests that do not wait",
+                })
                 local status = "not run"
                 local function visit(suites)
                     for _, suite in ipairs(suites or {}) do

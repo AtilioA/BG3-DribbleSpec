@@ -8,6 +8,8 @@ local HELP_TOPICS = {
     "verbose",
     "quiet",
     "mod-uuid",
+    "seed",
+    "runs",
 }
 
 local HELP_TOPIC_ALIASES = {
@@ -34,6 +36,10 @@ local HELP_TOPIC_ALIASES = {
     ["mod-uuid"] = "mod-uuid",
     ["--mod-uuid"] = "mod-uuid",
     ["moduuid"] = "mod-uuid",
+    ["seed"] = "seed",
+    ["--seed"] = "seed",
+    ["runs"] = "runs",
+    ["--runs"] = "runs",
 }
 
 ---@param topic string|nil
@@ -83,6 +89,8 @@ local function printOverview(printLine)
     printLine("  -q, --quiet                    Collapse passing tests; show only failures")
     printLine("  --no-quiet                     Force full output even with many tests")
     printLine("  --mod-uuid <uuid>              Filter run to the owner module UUID")
+    printLine("  --seed <N|random>              Set property base seed (0..2147483647 or random; default: 0)")
+    printLine("  --runs <N>                     Override property run count (positive integer; default: 100)")
     printLine("")
     printLine("Defaults:")
     printLine("  --context any")
@@ -91,6 +99,8 @@ local function printOverview(printLine)
     printLine("  dribbles --help tag")
     printLine("  dribbles --help context")
     printLine("  dribbles --help --name")
+    printLine("  dribbles --help seed")
+    printLine("  dribbles --help runs")
     printLine("")
     printLine("Examples:")
     printLine("  dribbles")
@@ -98,6 +108,7 @@ local function printOverview(printLine)
     printLine("  dribbles --name phase2")
     printLine("  dribbles --tag runtime --tag server")
     printLine("  dribbles --context server")
+    printLine("  dribbles --tag property --seed random --runs 50")
 end
 
 ---@param printLine fun(message: string)
@@ -172,6 +183,25 @@ local function printTopicHelp(printLine, topic)
         printLine("  Syntax: --mod-uuid <uuid>")
         printLine("  Filters the run to tests registered with that owner module UUID.")
         printLine("  Example: dribbles --mod-uuid 00000000-0000-0000-0000-000000000000")
+        return true
+    end
+
+    if topic == "seed" then
+        printLine("Topic: seed")
+        printLine("  Syntax: --seed <N|random>")
+        printLine("  Sets the base seed for D.property tests (0..2147483647, or 'random').")
+        printLine("  Properties with an explicit seed ignore the run base seed.")
+        printLine("  Example: dribbles --tag property --seed random")
+        printLine("  Replay:  dribbles --tag property --seed 42")
+        return true
+    end
+
+    if topic == "runs" then
+        printLine("Topic: runs")
+        printLine("  Syntax: --runs <N>")
+        printLine("  Overrides the case count for D.property tests (positive integer; default 100).")
+        printLine("  Does not change ordinary D.test execution counts.")
+        printLine("  Example: dribbles --tag property --runs 50")
         return true
     end
 

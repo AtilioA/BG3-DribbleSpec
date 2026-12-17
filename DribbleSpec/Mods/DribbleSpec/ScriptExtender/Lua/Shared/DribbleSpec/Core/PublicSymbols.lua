@@ -72,6 +72,24 @@ local SYMBOL_DEFINITIONS = {
             return api.skip
         end,
     },
+    {
+        name = "property",
+        resolver = function(api)
+            return api.property
+        end,
+    },
+    {
+        name = "gen",
+        resolver = function(api)
+            return api.gen
+        end,
+    },
+    {
+        name = "stateful",
+        resolver = function(api)
+            return api.stateful
+        end,
+    },
 }
 
 ---@return string[]

@@ -3,7 +3,7 @@ local ExecutionRouter = {}
 ---@class DribbleSpecExecutionRouterDeps
 ---@field isClient fun(): boolean
 ---@field requestServerRun fun(options: table, onReply: fun(response: table|nil))
----@field runLocal fun(options: table): table
+---@field runLocal fun(options: table): table calls options.onComplete(run) when the run ends
 ---@field renderRun fun(runResult: table)
 ---@field buildPendingRun fun(options: table): table
 ---@field printLine fun(message: string)
@@ -28,8 +28,21 @@ function ExecutionRouter.Run(options, deps)
         return deps.buildPendingRun(options)
     end
 
-    local runResult = deps.runLocal(options)
-    deps.renderRun(runResult)
+    -- The run renders on completion, which is after this call when tests wait for game ticks.
+    local runOptions = {}
+    for key, value in pairs(options) do
+        runOptions[key] = value
+    end
+    runOptions.onComplete = function(run)
+        deps.renderRun(run)
+        if type(options.onComplete) == "function" then
+            options.onComplete(run)
+        end
+    end
+    local runResult = deps.runLocal(runOptions)
+    if runResult.status == "pending" then
+        deps.printLine("[DribbleSpec] Tests are waiting for game ticks; the summary prints when the last test ends.")
+    end
     return runResult
 end
 

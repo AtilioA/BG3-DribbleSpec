@@ -36,16 +36,26 @@ function RunService.Create(deps)
             snapshot = deps.registry:Snapshot()
         end
 
+        local noSuites = not hasRegisteredSuites(snapshot)
+        local runOptions = {}
+        for key, value in pairs(normalized) do
+            runOptions[key] = value
+        end
+        runOptions.onComplete = function(runResult)
+            if noSuites then
+                deps.resultModel.AddWarning(runResult,
+                    "No tests registered; import your test files before running dribbles.")
+            end
+            if type(normalized.onComplete) == "function" then
+                normalized.onComplete(runResult)
+            end
+        end
+
         local runResult = deps.runner.Run({
             registry = deps.registry,
-            options = normalized,
+            options = runOptions,
             clock = deps.clock,
         })
-
-        if not hasRegisteredSuites(snapshot) then
-            deps.resultModel.AddWarning(runResult,
-                "No tests registered; import your test files before running dribbles.")
-        end
 
         return runResult
     end

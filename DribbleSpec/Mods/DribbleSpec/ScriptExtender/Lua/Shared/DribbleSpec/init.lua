@@ -14,6 +14,8 @@ local ServerRunChannel = Ext.Require("Shared/DribbleSpec/Runtime/ServerRunChanne
 local Expect = Ext.Require("Shared/DribbleSpec/Expect/Expect.lua")
 local EntityRef = Ext.Require("Shared/DribbleSpec/Entity/EntityRef.lua")
 local SkipSignal = Ext.Require("Shared/DribbleSpec/Runtime/SkipSignal.lua")
+local Gen = Ext.Require("Shared/DribbleSpec/Property/Gen.lua")
+local Stateful = Ext.Require("Shared/DribbleSpec/Property/Stateful.lua")
 
 ---@class DribbleSpecAPI
 ---@field _VERSION string
@@ -44,34 +46,60 @@ local runService = RunService.Create({
 ---@type table<string, fun(options: table): (fun())|nil>
 local consumerRunHooks = {}
 
+--- Runs tests; a consumer `beforeRun` cleanup runs when the run completes, after its last test.
 ---@param options DribbleSpecRunOptions
----@return table
+---@return table run result, with status "pending" while tests wait for game ticks
 local function runConsumerTests(options)
-    options = Options.Normalize(options or {})
+    options = Options.ResolveSeed(Options.Normalize(options or {}), Clock)
     local beforeRun = consumerRunHooks[options.ownerModuleUUID]
     if beforeRun == nil then
         return runService.Run(options)
     end
 
     local cleanup
+    local runOptions = {}
+    for key, value in pairs(options) do
+        runOptions[key] = value
+    end
+    runOptions.onComplete = function(run)
+        local pendingCleanup = cleanup
+        cleanup = nil
+        local cleanupOk, cleanupError = true, nil
+        if pendingCleanup ~= nil then
+            -- A consumer cleanup error; it is reported in the run and raised after onComplete.
+            cleanupOk, cleanupError = xpcall(pendingCleanup, debug.traceback)
+            if not cleanupOk then
+                run.status = "failed"
+                ResultModel.AddWarning(run, "beforeRun cleanup failed: " .. tostring(cleanupError))
+            end
+        end
+        if type(options.onComplete) == "function" then
+            options.onComplete(run)
+        end
+        if not cleanupOk then
+            error(cleanupError, 0)
+        end
+    end
+
+    -- Consumer beforeRun or runner errors; cleanup still runs before the error is raised.
     local ok, result = xpcall(function()
         cleanup = beforeRun(options)
         if cleanup ~= nil and type(cleanup) ~= "function" then
+            cleanup = nil
             error("RegisterTestGlobals beforeRun must return a cleanup function or nil")
         end
-        return runService.Run(options)
+        return runService.Run(runOptions)
     end, debug.traceback)
 
-    local cleanupOk, cleanupError = true, nil
-    if cleanup ~= nil then
-        cleanupOk, cleanupError = xpcall(cleanup, debug.traceback)
-    end
-
     if not ok then
+        if cleanup ~= nil then
+            -- The run error is reported below; a cleanup error then only gets a warning.
+            local cleanupOk, cleanupError = xpcall(cleanup, debug.traceback)
+            if not cleanupOk then
+                ConsoleIO.PrintWarning("[DribbleSpec] beforeRun cleanup failed: " .. tostring(cleanupError))
+            end
+        end
         error(result, 0)
-    end
-    if not cleanupOk then
-        error(cleanupError, 0)
     end
 
     return result
@@ -99,6 +127,8 @@ local function executeRun(options)
         ConsoleIO.PrintHelp(ConsoleIO.PrintLine, normalized.helpTopic)
         return ResultModel.Finalize(ResultModel.NewRun("unknown", normalized, 0), 0)
     end
+
+    normalized = Options.ResolveSeed(normalized, Clock)
 
     return ExecutionRouter.Run(normalized, {
         isClient = function()
@@ -322,6 +352,8 @@ DribbleSpec.RunFromArgs = runFromArgs
 DribbleSpec.expect = Expect.Expect
 DribbleSpec.entityRef = EntityRef.Create
 DribbleSpec.skip = SkipSignal.Throw
+DribbleSpec.gen = Gen
+DribbleSpec.stateful = Stateful.Build
 local function registerTestGlobals(options)
     local registerOptions = normalizeRegisterOptions(options)
 
@@ -348,6 +380,19 @@ local function registerTestGlobals(options)
         end,
     })
     exported.it = exported.test
+
+    exported.property = setmetatable({
+        skip = function(name, optionsOrCallback, maybeCallback)
+            return callWithRegisterMetadata(symbols.property.skip, name, optionsOrCallback, maybeCallback, registerOptions)
+        end,
+        only = function(name, optionsOrCallback, maybeCallback)
+            return callWithRegisterMetadata(symbols.property.only, name, optionsOrCallback, maybeCallback, registerOptions)
+        end,
+    }, {
+        __call = function(_, name, optionsOrCallback, maybeCallback)
+            return callWithRegisterMetadata(symbols.property, name, optionsOrCallback, maybeCallback, registerOptions)
+        end,
+    })
 
     if registerOptions.ownerModuleUUID ~= nil and
         registerOptions.beforeRun ~= nil and
