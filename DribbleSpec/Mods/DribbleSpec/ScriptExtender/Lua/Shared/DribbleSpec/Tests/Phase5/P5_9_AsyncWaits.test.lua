@@ -75,9 +75,7 @@ DribbleSpec.describe("DribbleSpec Phase5 P5.9 async waits", { tags = { "unit", "
             -- The expected wait-outside-the-run error.
             local ok, err = pcall(ctx.nextTick)
             callbackError = tostring(err)
-            if ok then
-                callbackError = "no error"
-            end
+            if ok then callbackError = "no error" end
         end)
         ctx.waitUntil(function()
             return callbackError ~= nil
